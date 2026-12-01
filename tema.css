@@ -177,13 +177,13 @@ a { color: var(--hijau-teks); }
 
 /* Kategori obat */
 .kategori { display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; }
-.kategori.antibiotik { background: #FFE8D1; color: #8A3B00; }
-.kategori.analgesik  { background: #FDE4EA; color: #8F1D3B; }
-.kategori.vitamin    { background: #FFF1B8; color: #6B5200; }
-.kategori.infus      { background: #DDEBFB; color: #1B4B91; }
-.kategori.vaksin     { background: #E8E1FA; color: #4A2BA0; }
-.kategori.alkes      { background: #D5F0F3; color: #0B5560; }
-.kategori.obat-luar  { background: #D9F2E3; color: #145C38; }
+.kategori.warna-1 { background: #FFE8D1; color: #8A3B00; }
+.kategori.warna-2  { background: #FDE4EA; color: #8F1D3B; }
+.kategori.warna-3    { background: #FFF1B8; color: #6B5200; }
+.kategori.warna-4      { background: #DDEBFB; color: #1B4B91; }
+.kategori.warna-5     { background: #E8E1FA; color: #4A2BA0; }
+.kategori.warna-6      { background: #D5F0F3; color: #0B5560; }
+.kategori.warna-7  { background: #D9F2E3; color: #145C38; }
 
 /* Tabel kartu stok */
 .tabel-gulir { overflow-x: auto; }

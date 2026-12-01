@@ -62,8 +62,8 @@
     return el("div", { class: "tabel-gulir" }, [el("table", { class: "kartu" }, [kepala, badan])]);
   }
 
-  // Warna label kategori: dipilih dari kode kategori, jadi satu kategori selalu berwarna sama.
-  var WARNA_KATEGORI = ["antibiotik", "analgesik", "vitamin", "infus", "vaksin", "alkes", "obat-luar"];
+  // Warna label kategori: salah satu dari 7 warna netral (warna-1..7, lihat tema.css), dipilih dari kode kategori, jadi satu kategori selalu berwarna sama.
+  var WARNA_KATEGORI = ["warna-1", "warna-2", "warna-3", "warna-4", "warna-5", "warna-6", "warna-7"];
   function lencanaKategori(k) {
     if (!k) return "-";
     var kode = String(k.kode || k.id);
@@ -2077,15 +2077,13 @@
     try { localStorage.setItem("lplpo_so_tanda_" + soId, JSON.stringify(obj)); } catch (e) {}
   }
 
-  // Tampilan tabel penuh (tanpa mengubah tabel jadi kartu di layar sempit), diingat per perangkat
-  function tabelPenuhAktif() {
-    try { return localStorage.getItem("lplpo_tabel_penuh") === "1"; } catch (e) { return false; }
+  // Tanda "sudah dicek" untuk banner "fisik perlu dicek ulang": { obatId: [idMutasi, ...] } per SO, di perangkat ini
+  function bacaDicekSO(soId) {
+    try { return JSON.parse(localStorage.getItem("lplpo_so_dicek_" + soId) || "{}") || {}; } catch (e) { return {}; }
   }
-  function aturTabelPenuh(aktif) {
-    document.documentElement.classList.toggle("tabel-penuh", !!aktif);
-    try { localStorage.setItem("lplpo_tabel_penuh", aktif ? "1" : "0"); } catch (e) {}
+  function simpanDicekSO(soId, obj) {
+    try { localStorage.setItem("lplpo_so_dicek_" + soId, JSON.stringify(obj)); } catch (e) {}
   }
-  document.documentElement.classList.toggle("tabel-penuh", tabelPenuhAktif());
 
   // soAktifId: ID stockopname yang sedang dipakai (dipilih user), atau null
   var soAktifId = null;
@@ -2218,12 +2216,7 @@
       soAktifId = null;
       renderStockopname();
     });
-    var tombolTabel = el("button", { type: "button", class: "btn btn-garis so-btn-tampilan", style: "font-size:12px; margin-bottom:8px; margin-left:6px" }, "");
-    function labelTombolTabel() { tombolTabel.textContent = tabelPenuhAktif() ? "▤ Tampilan kartu" : "▦ Tampilan tabel"; }
-    labelTombolTabel();
-    tombolTabel.addEventListener("click", function () { aturTabelPenuh(!tabelPenuhAktif()); labelTombolTabel(); });
     area.appendChild(tombolGanti);
-    area.appendChild(tombolTabel);
 
     var tabNav = el("nav", { class: "tab", "aria-label": "Tahap stockopname" });
     var tabHitung    = el("a", { href: "#/stockopname/hitung" }, "1 · Penghitungan");
@@ -3337,27 +3330,50 @@
       // Banner: fisik sudah dihitung tapi masih ada mutasi setelah hari hitung (sebelum cutoff)
       var wadahFisik = el("div", {});
       area.appendChild(wadahFisik);
-      cekFisikPerluDicek(hasil[3], soItems).then(function (perlu) {
-        if (!perlu.length) return;
-        var baris = perlu.map(function (u) {
-          var o = (obatMap[u.obatId] && obatMap[u.obatId].obat) || {};
-          return el("div", { class: "so-usang-baris" }, [
-            el("div", { class: "so-usang-isi" }, [
-              el("a", { href: "#/stockopname/item/" + u.obatId, class: "so-usang-nama" }, o.nama_utama || u.obatId),
-              el("div", { class: "pudar", style: "font-size:13px" }, "Dihitung " + formatTglPendek(u.hariHitung)),
-              el("ul", { class: "so-usang-mutasi" }, u.mutasi.map(function (tx) {
-                var unitNama = (tx.expand && tx.expand.unit && tx.expand.unit.nama) || "-";
-                return el("li", {}, formatTglPendek(tx.tanggal) + " · " + (tx.jenis === "masuk" ? "Masuk " : "Keluar ") +
-                  formatAngka(Number(tx.jumlah) || 0) + " " + (o.satuan || "") + " · " + unitNama);
-              }))
-            ])
-          ]);
-        });
-        wadahFisik.appendChild(el("section", { class: "panel so-usang" }, [
-          el("strong", {}, "⚠ " + perlu.length + " obat: fisik perlu dicek ulang"),
-          el("p", { class: "pudar", style: "margin:4px 0 8px; font-size:13px" },
-            "Obat ini sudah dihitung, tetapi masih ada mutasi setelah hari hitung dan sebelum cutoff. Hitung ulang atau pastikan fisiknya sudah termasuk mutasi ini.")
-        ].concat(baris)));
+      cekFisikPerluDicek(hasil[3], soItems).then(function (perluSemua) {
+        function gambarFisik() {
+          wadahFisik.textContent = "";
+          var dicek = bacaDicekSO(soId);
+          // Buang mutasi yang sudah ditandai "sudah dicek"; mutasi baru tetap memicu banner
+          var perlu = [];
+          perluSemua.forEach(function (u) {
+            var sudah = dicek[u.obatId] || [];
+            var sisa = u.mutasi.filter(function (tx) { return sudah.indexOf(tx.id) < 0; });
+            if (sisa.length) perlu.push({ obatId: u.obatId, hariHitung: u.hariHitung, mutasi: sisa });
+          });
+          if (!perlu.length) return;
+          var baris = perlu.map(function (u) {
+            var o = (obatMap[u.obatId] && obatMap[u.obatId].obat) || {};
+            var tombolDicek = el("button", { type: "button", class: "btn btn-garis so-usang-tombol" }, "Sudah dicek");
+            tombolDicek.addEventListener("click", function () {
+              var d = bacaDicekSO(soId);
+              var daftarId = d[u.obatId] || [];
+              u.mutasi.forEach(function (tx) { if (daftarId.indexOf(tx.id) < 0) daftarId.push(tx.id); });
+              d[u.obatId] = daftarId;
+              simpanDicekSO(soId, d);
+              gambarFisik();
+            });
+            return el("div", { class: "so-usang-baris" }, [
+              el("div", { class: "so-usang-isi" }, [
+                el("a", { href: "#/stockopname/item/" + u.obatId, class: "so-usang-nama" }, o.nama_utama || u.obatId),
+                el("div", { class: "pudar", style: "font-size:13px" }, "Dihitung " + formatTglPendek(u.hariHitung)),
+                el("ul", { class: "so-usang-mutasi" }, u.mutasi.map(function (tx) {
+                  var unitNama = (tx.expand && tx.expand.unit && tx.expand.unit.nama) || "-";
+                  return el("li", {}, formatTglPendek(tx.tanggal) + " · " + (tx.jenis === "masuk" ? "Masuk " : "Keluar ") +
+                    formatAngka(Number(tx.jumlah) || 0) + " " + (o.satuan || "") + " · " + unitNama);
+                }))
+              ]),
+              tombolDicek
+            ]);
+          });
+          wadahFisik.appendChild(el("section", { class: "panel so-usang" }, [
+            el("strong", {}, "⚠ " + perlu.length + " obat: fisik perlu dicek ulang"),
+            el("p", { class: "pudar", style: "margin:4px 0 8px; font-size:13px" },
+              "Obat ini sudah dihitung, tetapi masih ada mutasi setelah hari hitung dan sebelum cutoff. Hitung ulang atau pastikan fisiknya sudah termasuk mutasi ini, lalu tekan \"Sudah dicek\"."),
+            el("p", { class: "pudar", style: "margin:0 0 8px; font-size:12px" }, "Tanda \"sudah dicek\" hanya tersimpan di perangkat ini.")
+          ].concat(baris)));
+        }
+        gambarFisik();
       }, function () { /* gagal cek: abaikan */ });
 
       // Pilihan tampilan: Selisih / Sesuai ✓
