@@ -175,15 +175,49 @@ a { color: var(--hijau-teks); }
   transform: rotate(-3deg);
 }
 
-/* Kategori obat */
+/* Kategori obat: tiga tingkat, ditentukan otomatis dari urutan LPLPO kategori.
+   - 01-06 (reguler, obatnya banyak): warna MUDA (kat-t-muda)
+   - 07 (buffer): warna tersendiri, emas cerah + simbol ◆ (kat-buffer), berbeda dari muda maupun tua
+   - 08 dst (program): warna TUA (kat-t-tua), teks putih + simbol ●
+   Pilihan hue (kat-h-<nama>) dari field kategori.warna; bila kosong, dipilih dari kode (tanpa kuning, supaya tidak mirip buffer).
+   Kontras teks dijaga di tema terang dan gelap. */
 .kategori { display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; }
-.kategori.warna-1 { background: #FFE8D1; color: #8A3B00; }
-.kategori.warna-2  { background: #FDE4EA; color: #8F1D3B; }
-.kategori.warna-3    { background: #FFF1B8; color: #6B5200; }
-.kategori.warna-4      { background: #DDEBFB; color: #1B4B91; }
-.kategori.warna-5     { background: #E8E1FA; color: #4A2BA0; }
-.kategori.warna-6      { background: #D5F0F3; color: #0B5560; }
-.kategori.warna-7  { background: #D9F2E3; color: #145C38; }
+.obat-kat-badge[class*="kat-h-"], .obat-kat-badge.kat-buffer { font-weight: 600; }
+.kategori.kat-h-merah.kat-t-muda, .obat-kat-badge.kat-h-merah.kat-t-muda { background: #FEF2F2; color: #991B1B; box-shadow: inset 0 0 0 1px color-mix(in srgb, #991B1B 40%, transparent); }
+.kategori.kat-h-oranye.kat-t-muda, .obat-kat-badge.kat-h-oranye.kat-t-muda { background: #FFF7ED; color: #9A3412; box-shadow: inset 0 0 0 1px color-mix(in srgb, #9A3412 40%, transparent); }
+.kategori.kat-h-kuning.kat-t-muda, .obat-kat-badge.kat-h-kuning.kat-t-muda { background: #FEFCE8; color: #854D0E; box-shadow: inset 0 0 0 1px color-mix(in srgb, #854D0E 40%, transparent); }
+.kategori.kat-h-hijau.kat-t-muda, .obat-kat-badge.kat-h-hijau.kat-t-muda { background: #F0FDF4; color: #166534; box-shadow: inset 0 0 0 1px color-mix(in srgb, #166534 40%, transparent); }
+.kategori.kat-h-teal.kat-t-muda, .obat-kat-badge.kat-h-teal.kat-t-muda { background: #F0FDFA; color: #115E59; box-shadow: inset 0 0 0 1px color-mix(in srgb, #115E59 40%, transparent); }
+.kategori.kat-h-biru.kat-t-muda, .obat-kat-badge.kat-h-biru.kat-t-muda { background: #EFF6FF; color: #1D4ED8; box-shadow: inset 0 0 0 1px color-mix(in srgb, #1D4ED8 40%, transparent); }
+.kategori.kat-h-ungu.kat-t-muda, .obat-kat-badge.kat-h-ungu.kat-t-muda { background: #F5F3FF; color: #5B21B6; box-shadow: inset 0 0 0 1px color-mix(in srgb, #5B21B6 40%, transparent); }
+.kategori.kat-h-pink.kat-t-muda, .obat-kat-badge.kat-h-pink.kat-t-muda { background: #FDF2F8; color: #9D174D; box-shadow: inset 0 0 0 1px color-mix(in srgb, #9D174D 40%, transparent); }
+.kategori.kat-h-coklat.kat-t-muda, .obat-kat-badge.kat-h-coklat.kat-t-muda { background: #FAF3EA; color: #7A4A24; box-shadow: inset 0 0 0 1px color-mix(in srgb, #7A4A24 40%, transparent); }
+.kategori.kat-h-abu.kat-t-muda, .obat-kat-badge.kat-h-abu.kat-t-muda { background: #F3F4F6; color: #374151; box-shadow: inset 0 0 0 1px color-mix(in srgb, #374151 40%, transparent); }
+.kategori.kat-h-merah.kat-t-tua, .obat-kat-badge.kat-h-merah.kat-t-tua { background: #B91C1C; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-oranye.kat-t-tua, .obat-kat-badge.kat-h-oranye.kat-t-tua { background: #C2410C; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-kuning.kat-t-tua, .obat-kat-badge.kat-h-kuning.kat-t-tua { background: #A16207; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-hijau.kat-t-tua, .obat-kat-badge.kat-h-hijau.kat-t-tua { background: #166534; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-teal.kat-t-tua, .obat-kat-badge.kat-h-teal.kat-t-tua { background: #0F766E; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-biru.kat-t-tua, .obat-kat-badge.kat-h-biru.kat-t-tua { background: #1D4ED8; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-ungu.kat-t-tua, .obat-kat-badge.kat-h-ungu.kat-t-tua { background: #6D28D9; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-pink.kat-t-tua, .obat-kat-badge.kat-h-pink.kat-t-tua { background: #BE185D; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-coklat.kat-t-tua, .obat-kat-badge.kat-h-coklat.kat-t-tua { background: #78350F; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-h-abu.kat-t-tua, .obat-kat-badge.kat-h-abu.kat-t-tua { background: #374151; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.kategori.kat-buffer, .obat-kat-badge.kat-buffer { background: #FACC15; color: #3B1D00; box-shadow: inset 0 0 0 2px #A16207; }
+.kategori.grup-buffer, .obat-kat-badge.grup-buffer::before { content: "\25C6\00a0"; }
+.kategori.grup-program, .obat-kat-badge.grup-program::before { content: "\25CF\00a0"; }
+@media (prefers-color-scheme: dark) {
+  .kategori.kat-h-merah.kat-t-muda, .obat-kat-badge.kat-h-merah.kat-t-muda { background: #2B1717; color: #FCA5A5; box-shadow: inset 0 0 0 1px color-mix(in srgb, #FCA5A5 50%, transparent); }
+  .kategori.kat-h-oranye.kat-t-muda, .obat-kat-badge.kat-h-oranye.kat-t-muda { background: #2E1C0E; color: #FDBA74; box-shadow: inset 0 0 0 1px color-mix(in srgb, #FDBA74 50%, transparent); }
+  .kategori.kat-h-kuning.kat-t-muda, .obat-kat-badge.kat-h-kuning.kat-t-muda { background: #2B2508; color: #FDE047; box-shadow: inset 0 0 0 1px color-mix(in srgb, #FDE047 50%, transparent); }
+  .kategori.kat-h-hijau.kat-t-muda, .obat-kat-badge.kat-h-hijau.kat-t-muda { background: #12281A; color: #86EFAC; box-shadow: inset 0 0 0 1px color-mix(in srgb, #86EFAC 50%, transparent); }
+  .kategori.kat-h-teal.kat-t-muda, .obat-kat-badge.kat-h-teal.kat-t-muda { background: #0F2927; color: #5EEAD4; box-shadow: inset 0 0 0 1px color-mix(in srgb, #5EEAD4 50%, transparent); }
+  .kategori.kat-h-biru.kat-t-muda, .obat-kat-badge.kat-h-biru.kat-t-muda { background: #14213D; color: #93C5FD; box-shadow: inset 0 0 0 1px color-mix(in srgb, #93C5FD 50%, transparent); }
+  .kategori.kat-h-ungu.kat-t-muda, .obat-kat-badge.kat-h-ungu.kat-t-muda { background: #231A3D; color: #C4B5FD; box-shadow: inset 0 0 0 1px color-mix(in srgb, #C4B5FD 50%, transparent); }
+  .kategori.kat-h-pink.kat-t-muda, .obat-kat-badge.kat-h-pink.kat-t-muda { background: #2E1422; color: #F9A8D4; box-shadow: inset 0 0 0 1px color-mix(in srgb, #F9A8D4 50%, transparent); }
+  .kategori.kat-h-coklat.kat-t-muda, .obat-kat-badge.kat-h-coklat.kat-t-muda { background: #2A1D12; color: #E0C3A0; box-shadow: inset 0 0 0 1px color-mix(in srgb, #E0C3A0 50%, transparent); }
+  .kategori.kat-h-abu.kat-t-muda, .obat-kat-badge.kat-h-abu.kat-t-muda { background: #22262B; color: #D1D5DB; box-shadow: inset 0 0 0 1px color-mix(in srgb, #D1D5DB 50%, transparent); }
+}
 
 /* Tabel kartu stok */
 .tabel-gulir { overflow-x: auto; }

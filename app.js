@@ -62,14 +62,36 @@
     return el("div", { class: "tabel-gulir" }, [el("table", { class: "kartu" }, [kepala, badan])]);
   }
 
-  // Warna label kategori: salah satu dari 7 warna netral (warna-1..7, lihat tema.css), dipilih dari kode kategori, jadi satu kategori selalu berwarna sama.
-  var WARNA_KATEGORI = ["warna-1", "warna-2", "warna-3", "warna-4", "warna-5", "warna-6", "warna-7"];
-  function lencanaKategori(k) {
-    if (!k) return "-";
-    var kode = String(k.kode || k.id);
+  // Kelompok kategori dari urutan LPLPO: 07 = obat buffer, 08 dst = obat program, 01-06 = reguler.
+  function kelompokKategori(k) {
+    var n = parseInt(k && k.urutan, 10);
+    if (n === 7) return "buffer";
+    if (n >= 8) return "program";
+    return "reguler";
+  }
+  // Pilihan hue (warna dasar). Dari field kategori.warna (varian lama "-muda"/"-tua" tetap dikenali sebagai hue);
+  // bila kosong dipilih dari kode kategori, tanpa kuning (supaya tidak mirip warna buffer).
+  var HUE_VALID = { merah: 1, oranye: 1, kuning: 1, hijau: 1, teal: 1, biru: 1, ungu: 1, pink: 1, coklat: 1, abu: 1 };
+  var HUE_OTOMATIS = ["merah", "oranye", "hijau", "teal", "biru", "ungu", "pink", "coklat", "abu"];
+  function hueKategori(k) {
+    var w = k && k.warna ? String(k.warna).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/-(muda|tua)$/, "") : "";
+    if (HUE_VALID[w]) return w;
+    var kode = String((k && (k.kode || k.id)) || "");
     var jumlah = 0;
     for (var i = 0; i < kode.length; i++) jumlah += kode.charCodeAt(i);
-    return el("span", { class: "kategori " + WARNA_KATEGORI[jumlah % WARNA_KATEGORI.length] }, k.nama || kode);
+    return HUE_OTOMATIS[jumlah % HUE_OTOMATIS.length];
+  }
+  // Tingkat warna otomatis: reguler = muda, buffer = emas khusus, program = tua. Kelompok juga bersimbol (◆ buffer, ● program).
+  function kelasWarnaKategori(k) {
+    var grup = kelompokKategori(k);
+    if (grup === "buffer") return "kat-buffer grup-buffer";
+    var kelas = "kat-h-" + hueKategori(k) + " kat-t-" + (grup === "program" ? "tua" : "muda");
+    if (grup === "program") kelas += " grup-program";
+    return kelas;
+  }
+  function lencanaKategori(k) {
+    if (!k) return "-";
+    return el("span", { class: "kategori " + kelasWarnaKategori(k) }, k.nama || k.kode || "");
   }
 
   function lencanaStatus(aktif) {
@@ -207,7 +229,7 @@
 
   function tabMaster(aktif) {
     var nav = el("nav", { class: "tab", "aria-label": "Jenis data" });
-    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"]].forEach(function (t) {
+    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"], ["tinjau", "Tinjau obat"]].forEach(function (t) {
       var a = el("a", { href: "#/master/" + t[0] }, t[1]);
       if (t[0] === aktif) a.setAttribute("aria-current", "page");
       nav.appendChild(a);
@@ -216,7 +238,7 @@
   }
 
   function renderMaster(sub) {
-    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori };
+    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori, tinjau: tinjauObat };
     if (!bagian[sub]) sub = "obat";
     isi.textContent = "";
     isi.appendChild(judul("Master data", "Obat, unit, dan kategori yang tersimpan di server. Tombol Aktif/Nonaktif langsung menyimpan; tombol Ubah membuka formulir."));
@@ -456,6 +478,151 @@
     muat();
   }
 
+  // ---------- Master data: tinjau obat yang mungkin perlu dinonaktifkan ----------
+  // Kandidat: obat aktif, stok sistem tepat 0, dan tidak ada mutasi dalam N bulan terakhir (bawaan 24).
+  // Tidak ada penonaktifan otomatis: Amel memilih sendiri, dan obat bisa diaktifkan lagi kapan saja.
+  function tinjauObat(area) {
+    var bulan = 24;
+    try { var b0 = parseInt(localStorage.getItem("lplpo_tinjau_bulan"), 10); if (b0 > 0) bulan = b0; } catch (e) {}
+    var data = null;          // { obat: [...], terakhir: { obatId: "YYYY-MM-DD" } }
+    var terpilih = {};        // obatId -> true
+
+    var inpBulan = el("input", { type: "number", min: "1", max: "120", step: "1", class: "mob-inp", id: "tinjau-bulan", style: "width:90px" });
+    inpBulan.value = String(bulan);
+    var pesan = el("p", { class: "pesan", hidden: true });
+    var hasil = el("div", { "aria-live": "polite" });
+    area.appendChild(el("p", { class: "pudar", style: "margin:0 0 8px" },
+      "Obat aktif yang stok sistemnya 0 dan tidak punya mutasi dalam beberapa bulan terakhir. Obat bersaldo minus atau yang masih ada stoknya tidak ikut. Tidak ada yang dinonaktifkan otomatis; centang lalu tekan tombol."));
+    area.appendChild(el("div", { class: "alat", style: "align-items:center; margin-bottom:8px" }, [
+      el("label", { "for": "tinjau-bulan" }, "Tanpa mutasi dalam"), inpBulan, el("span", {}, "bulan terakhir")
+    ]));
+    area.appendChild(pesan);
+    area.appendChild(hasil);
+
+    function batasTanggal() {
+      var d = new Date();
+      d.setMonth(d.getMonth() - bulan);
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+    function kandidat() {
+      var batas = batasTanggal();
+      return data.obat.filter(function (o) {
+        if (!o.aktif) return false;
+        var stok = (o.stok_sistem === null || o.stok_sistem === undefined) ? 0 : Number(o.stok_sistem);
+        if (stok !== 0) return false;
+        var t = data.terakhir[o.id];
+        return !t || t < batas;
+      });
+    }
+
+    function gambar() {
+      hasil.textContent = "";
+      var daftar = kandidat();
+      // Buang pilihan yang sudah tidak ada di daftar
+      Object.keys(terpilih).forEach(function (id) {
+        if (!daftar.some(function (o) { return o.id === id; })) delete terpilih[id];
+      });
+      var nPilih = Object.keys(terpilih).length;
+      if (!daftar.length) {
+        hasil.appendChild(el("section", { class: "panel" }, [
+          el("p", { style: "margin:0" }, "Tidak ada obat yang memenuhi syarat. Coba perkecil jumlah bulan.")
+        ]));
+        return;
+      }
+      var kolom = [
+        { judul: "Pilih", isi: function (o) {
+          var cb = el("input", { type: "checkbox", "aria-label": "Pilih " + (o.nama_utama || o.kode) });
+          cb.checked = !!terpilih[o.id];
+          cb.addEventListener("change", function () {
+            if (cb.checked) terpilih[o.id] = true; else delete terpilih[o.id];
+            perbaruiTombol();
+          });
+          return cb;
+        } },
+        { judul: "Nama obat", utama: true, isi: function (o) { return o.nama_utama; } },
+        { judul: "Kode", isi: function (o) { return o.kode; } },
+        { judul: "Kategori", isi: function (o) { return lencanaKategori(o.expand && o.expand.kategori); } },
+        { judul: "Mutasi terakhir", isi: function (o) {
+          var t = data.terakhir[o.id];
+          return t ? formatTglPendek(t) : "Belum pernah";
+        } },
+        { judul: "Kartu stok", isi: function (o) { return el("a", { href: "#/stok/obat/" + o.id }, "Lihat"); } }
+      ];
+      var tombolSemua = el("button", { type: "button", class: "btn btn-garis" }, "Pilih semua");
+      tombolSemua.addEventListener("click", function () {
+        var semua = daftar.every(function (o) { return terpilih[o.id]; });
+        daftar.forEach(function (o) { if (semua) delete terpilih[o.id]; else terpilih[o.id] = true; });
+        gambar();
+      });
+      var tombolNonaktif = el("button", { type: "button", class: "btn btn-bahaya" }, "");
+      function perbaruiTombol() {
+        var n = Object.keys(terpilih).length;
+        tombolNonaktif.textContent = "Nonaktifkan yang dipilih (" + n + ")";
+        tombolNonaktif.disabled = n === 0;
+      }
+      perbaruiTombol();
+      tombolNonaktif.addEventListener("click", function () {
+        var ids = Object.keys(terpilih);
+        if (!ids.length) return;
+        if (!window.confirm("Nonaktifkan " + ids.length + " obat?\n\nObat tetap tersimpan dan bisa diaktifkan lagi di Master data.")) return;
+        tombolNonaktif.disabled = true;
+        tombolSemua.disabled = true;
+        var selesai = 0;
+        pesan.hidden = false;
+        pesan.textContent = "Menonaktifkan 0 / " + ids.length + "...";
+        antrianSeri(ids.map(function (id) {
+          return function () {
+            return LPLPO.ubah("daftar_obat", id, { aktif: false }).then(function () {
+              selesai++;
+              data.obat.forEach(function (o) { if (o.id === id) o.aktif = false; });
+              delete terpilih[id];
+              pesan.textContent = "Menonaktifkan " + selesai + " / " + ids.length + "...";
+            });
+          };
+        })).then(function () {
+          pesan.textContent = selesai + " obat dinonaktifkan.";
+          gambar();
+        }, function (err) {
+          if (err && (err.status === 401 || err.status === 403)) return keLogin();
+          pesan.textContent = "Berhenti setelah " + selesai + " obat: " + ((err && err.pesan) || "kesalahan tidak diketahui");
+          gambar();
+        });
+      });
+
+      hasil.appendChild(el("div", { class: "bilah-simpan", style: "padding-bottom:8px" }, [
+        el("strong", {}, formatAngka(daftar.length) + " obat kandidat"), tombolSemua, tombolNonaktif
+      ]));
+      hasil.appendChild(el("div", { class: "daftar" }, [buatTabel(kolom, daftar)]));
+    }
+
+    inpBulan.addEventListener("change", function () {
+      var n = parseInt(inpBulan.value, 10);
+      if (!(n > 0)) { inpBulan.value = String(bulan); return; }
+      bulan = n;
+      try { localStorage.setItem("lplpo_tinjau_bulan", String(n)); } catch (e) {}
+      if (data) gambar();
+    });
+
+    function muat() {
+      hasil.textContent = "";
+      hasil.appendChild(el("p", { class: "status-koneksi" }, "Memuat obat dan seluruh riwayat mutasi (bisa beberapa detik)..."));
+      Promise.all([
+        fetchSemua("daftar_obat", { filter: "aktif = true", sort: "kode", expand: "kategori" }),
+        fetchSemua("mutasi", { sort: "tanggal", fields: "id,obat,tanggal" })
+      ]).then(function (h) {
+        var terakhir = {};
+        h[1].forEach(function (m) {
+          var t = (m.tanggal || "").slice(0, 10);
+          if (!t || !m.obat) return;
+          if (!terakhir[m.obat] || t > terakhir[m.obat]) terakhir[m.obat] = t;
+        });
+        data = { obat: h[0], terakhir: terakhir };
+        gambar();
+      }, function (err) { tanganiGalat(err, muat, hasil); });
+    }
+    muat();
+  }
+
   function daftarUnit(area) {
     function muat() {
       area.textContent = "";
@@ -507,7 +674,11 @@
                 { kunci: "kode", label: "Kode", baca: true },
                 { kunci: "nama", label: "Nama kategori", jenis: "teks", wajib: true },
                 { kunci: "nama_singkat", label: "Nama singkat", jenis: "teks", bantuan: "Dipakai untuk lencana kecil di samping nama obat." },
-                { kunci: "urutan", label: "Urutan di LPLPO", jenis: "teks", wajib: true, bantuan: "Teks dua angka, mis. 01, 02, 10. Menentukan urutan kategori di laporan." }
+                { kunci: "urutan", label: "Urutan di LPLPO", jenis: "teks", wajib: true, bantuan: "Teks dua angka, mis. 01, 02, 10. Menentukan urutan kategori di laporan." },
+                { kunci: "warna", label: "Warna lencana", jenis: "pilih",
+                  opsi: [["", "Otomatis"], ["merah", "Merah"], ["oranye", "Oranye"], ["kuning", "Kuning"], ["hijau", "Hijau"],
+                         ["teal", "Teal"], ["biru", "Biru"], ["ungu", "Ungu"], ["pink", "Pink"], ["coklat", "Coklat"], ["abu", "Abu-abu"]],
+                  bantuan: "Memilih warna dasar. Tingkat terang ditentukan otomatis dari urutan: 01-06 muda, 08 dst tua. Kategori 07 (buffer) selalu emas cerah." }
               ], muat);
             });
             return t;
@@ -613,17 +784,9 @@
   }
 
   // Warna badge per kategori (urutan → warna)
-  var _katWarna = ["kat-biru","kat-hijau","kat-ungu","kat-oranye","kat-merah","kat-teal","kat-coklat","kat-pink"];
-  var _katWarnaCache = {};
   function katBadgeKelas(kat) {
     if (!kat) return "kat-abu";
-    var id = kat.id || kat.nama || "";
-    if (!_katWarnaCache[id]) {
-      var idx = 0;
-      for (var i = 0; i < id.length; i++) idx = (idx * 31 + id.charCodeAt(i)) & 0xffff;
-      _katWarnaCache[id] = _katWarna[idx % _katWarna.length];
-    }
-    return _katWarnaCache[id];
+    return kelasWarnaKategori(kat);
   }
 
   // Helper: nama obat + badge kategori inline satu baris
@@ -5789,7 +5952,7 @@
   // Master data di halaman pengaturan (tab)
   function tabMasterPengaturan(aktif) {
     var nav = el("nav", { class: "tab tab-kecil", "aria-label": "Jenis data" });
-    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"]].forEach(function (t) {
+    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"], ["tinjau", "Tinjau obat"]].forEach(function (t) {
       var a = el("a", { href: "#/pengaturan/master/" + t[0] }, t[1]);
       if (t[0] === aktif) a.setAttribute("aria-current", "page");
       nav.appendChild(a);
@@ -5798,7 +5961,7 @@
   }
 
   function renderMasterDiArea(area, sub) {
-    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori };
+    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori, tinjau: tinjauObat };
     if (!bagian[sub]) sub = "obat";
     area.appendChild(tabMasterPengaturan(sub));
     var konten = el("div", {});
