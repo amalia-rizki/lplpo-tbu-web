@@ -229,7 +229,7 @@
 
   function tabMaster(aktif) {
     var nav = el("nav", { class: "tab", "aria-label": "Jenis data" });
-    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"], ["tinjau", "Tinjau obat"]].forEach(function (t) {
+    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"], ["tinjau", "Tinjau obat"], ["kelompok", "Kelompok & variasi"]].forEach(function (t) {
       var a = el("a", { href: "#/master/" + t[0] }, t[1]);
       if (t[0] === aktif) a.setAttribute("aria-current", "page");
       nav.appendChild(a);
@@ -238,7 +238,7 @@
   }
 
   function renderMaster(sub) {
-    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori, tinjau: tinjauObat };
+    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori, tinjau: tinjauObat, kelompok: kelompokObat };
     if (!bagian[sub]) sub = "obat";
     isi.textContent = "";
     isi.appendChild(judul("Master data", "Obat, unit, dan kategori yang tersimpan di server. Tombol Aktif/Nonaktif langsung menyimpan; tombol Ubah membuka formulir."));
@@ -619,6 +619,343 @@
         data = { obat: h[0], terakhir: terakhir };
         gambar();
       }, function (err) { tanganiGalat(err, muat, hasil); });
+    }
+    muat();
+  }
+
+  // ---------- Master data: kelompok (barang sama) & variasi (barang serumpun) ----------
+  // kelompok = tingkat "sama": barang yang sama tapi beda record/kategori (stok akan digabung).
+  // variasi  = tingkat "variasi": beda ukuran/kekuatan/merek; hanya dipakai sebagai saran bila stok habis.
+  // Alat ini hanya mengisi field daftar_obat.kelompok / daftar_obat.variasi; tidak mengubah stok atau mutasi.
+  var SATUAN_UKUR = "mg|mcg|g|gr|ml|l|iu|ui|cc|mm|cm|%";
+  function normNamaKelompok(s, mode) {
+    s = String(s || "").toLowerCase();
+    s = s.replace(/\([^)]*\)/g, " ");
+    s = s.replace(new RegExp("(\\d)\\s*(" + SATUAN_UKUR + ")", "g"), "$1$2");
+    if (mode === "variasi") {
+      s = s.replace(new RegExp("\\d+([.,]\\d+)?(" + SATUAN_UKUR + ")?(\\s*/\\s*\\d+([.,]\\d+)?(" + SATUAN_UKUR + ")?)*", "g"), " ");
+      s = s.replace(/\b(xxs|xs|s|m|l|xl|xxl)\b/g, " ");
+      s = s.replace(/\b(tab|tablet|tabs|kaplet|kapsul|kap|caps|sirup|syrup|sir|injeksi|inj|ampul|amp|vial|salep|krim|cream|tetes|drop|supp|suppositoria)\b/g, " ");
+    } else {
+      s = s.replace(/\b(tab|tablet)\b/g, " ");
+    }
+    return s.replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+  // Kumpulkan obat yang namanya sama setelah dinormalkan (nama_utama atau nama_lplpo) menjadi calon kelompok.
+  function carikembarObat(daftar, mode) {
+    var induk = {};
+    function cari(x) { while (induk[x] !== x) { induk[x] = induk[induk[x]]; x = induk[x]; } return x; }
+    daftar.forEach(function (o) { induk[o.id] = o.id; });
+    var peta = {};
+    daftar.forEach(function (o) {
+      [o.nama_utama, o.nama_lplpo].forEach(function (n) {
+        var k = normNamaKelompok(n, mode);
+        if (!k || (mode === "variasi" && k.length < 4)) return;
+        if (peta[k]) induk[cari(o.id)] = cari(peta[k]); else peta[k] = o.id;
+      });
+    });
+    var gr = {};
+    daftar.forEach(function (o) { var r = cari(o.id); (gr[r] = gr[r] || []).push(o); });
+    return Object.keys(gr).map(function (k) { return gr[k]; }).filter(function (g) {
+      if (g.length < 2) return false;
+      if (mode === "variasi") {
+        // Nama persis sama = urusan "kelompok", bukan variasi
+        var k0 = normNamaKelompok(g[0].nama_utama, "sama");
+        return !g.every(function (o) { return normNamaKelompok(o.nama_utama, "sama") === k0; });
+      }
+      return true;
+    });
+  }
+
+  function kelompokObat(area) {
+    var mode = "sama";
+    var data = null;          // { obat: [...], kel: [...] }
+    var NAMA_MODE = { sama: "Kelompok", variasi: "Variasi" };
+    var tombolMode = {};
+    var pesan = el("p", { class: "pesan", hidden: true });
+    var isiMode = el("div", {});
+
+    function bidang() { return mode === "sama" ? "kelompok" : "variasi"; }
+    function tampilPesan(t, galat) {
+      pesan.hidden = !t;
+      pesan.textContent = t || "";
+      pesan.className = "pesan" + (galat ? " galat" : " info");
+    }
+    function tanganiErr(err) {
+      if (err && (err.status === 401 || err.status === 403)) return keLogin();
+      tampilPesan("Gagal menyimpan: " + ((err && err.pesan) || "kesalahan tidak diketahui"), true);
+    }
+    function kunciAbaikan() { return "lplpo_kelompok_abaikan_" + mode; }
+    function bacaAbaikan() {
+      try { return JSON.parse(localStorage.getItem(kunciAbaikan()) || "[]"); } catch (e) { return []; }
+    }
+    function simpanAbaikan(arr) {
+      try { localStorage.setItem(kunciAbaikan(), JSON.stringify(arr)); } catch (e) {}
+    }
+    function kunciGrup(g) { return g.map(function (o) { return o.id; }).sort().join(","); }
+    function kelDari(id) {
+      for (var i = 0; i < data.kel.length; i++) if (data.kel[i].id === id) return data.kel[i];
+      return null;
+    }
+    function anggotaDari(kelId) {
+      return data.obat.filter(function (o) { return o[bidang()] === kelId; });
+    }
+    function stokTeks(o) {
+      var s = (o.stok_sistem === null || o.stok_sistem === undefined) ? 0 : Number(o.stok_sistem);
+      return formatAngka(s) + " " + (o.satuan || "");
+    }
+    function barisObat(o, tambahan) {
+      var kat = o.expand && o.expand.kategori;
+      var isiBaris = [
+        el("strong", {}, o.nama_utama || o.kode),
+        el("span", { class: "pudar" }, " " + (o.kode || "") + " · "),
+        kat ? lencanaKategori(kat) : "",
+        el("span", { class: "pudar" }, " · stok " + stokTeks(o) + (o.aktif === false ? " · nonaktif" : ""))
+      ];
+      if (tambahan) isiBaris.push(tambahan);
+      return el("div", { style: "display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:4px 0" }, isiBaris);
+    }
+
+    // Isi field relasi untuk beberapa obat satu per satu; kelId kosong = lepas.
+    function isiRelasi(ids, kelId) {
+      var f = bidang();
+      var selesai = 0;
+      return antrianSeri(ids.map(function (id) {
+        return function () {
+          var d = {}; d[f] = kelId || "";
+          return LPLPO.ubah("daftar_obat", id, d).then(function () {
+            selesai++;
+            data.obat.forEach(function (o) { if (o.id === id) o[f] = kelId || ""; });
+            tampilPesan("Menyimpan " + selesai + " / " + ids.length + "...", false);
+          });
+        };
+      }));
+    }
+    function jadikan(nama, ids, kelId) {
+      tampilPesan("Menyimpan...", false);
+      var langkah = kelId ? Promise.resolve({ id: kelId })
+        : LPLPO.buat("kelompok_obat", { nama: nama, tingkat: mode }).then(function (k) { data.kel.push(k); return k; });
+      return langkah.then(function (k) {
+        return isiRelasi(ids, k.id).then(function () {
+          tampilPesan(ids.length + " obat dimasukkan ke " + NAMA_MODE[mode].toLowerCase() + " \"" + ((kelDari(k.id) || {}).nama || nama) + "\".", false);
+          gambarSemua();
+        });
+      }).then(null, function (err) { tanganiErr(err); gambarSemua(); });
+    }
+
+    // ----- Bagian 1: yang sudah dibuat -----
+    function gambarYangAda(wadah) {
+      var daftar = data.kel.filter(function (k) { return k.tingkat === mode; })
+        .sort(function (a, b) { return (a.nama || "").localeCompare(b.nama || ""); });
+      wadah.appendChild(el("h3", { style: "margin:16px 0 8px" }, "Sudah dibuat (" + daftar.length + ")"));
+      if (!daftar.length) {
+        wadah.appendChild(el("p", { class: "pudar", style: "margin:0" }, "Belum ada. Buat dari saran otomatis atau tambah manual di bawah."));
+        return;
+      }
+      daftar.forEach(function (k) {
+        var anggota = anggotaDari(k.id);
+        var tombolNama = el("button", { type: "button", class: "btn btn-garis" }, "Ubah nama");
+        tombolNama.addEventListener("click", function () {
+          var baru = window.prompt("Nama " + NAMA_MODE[mode].toLowerCase() + ":", k.nama || "");
+          if (baru === null) return;
+          baru = baru.trim();
+          if (!baru || baru === k.nama) return;
+          LPLPO.ubah("kelompok_obat", k.id, { nama: baru }).then(function () { k.nama = baru; gambarSemua(); }, tanganiErr);
+        });
+        var tombolBubar = el("button", { type: "button", class: "btn btn-bahaya" }, "Bubarkan");
+        tombolBubar.addEventListener("click", function () {
+          if (!window.confirm("Bubarkan " + NAMA_MODE[mode].toLowerCase() + " \"" + k.nama + "\"?\n\nObat tidak dihapus; hanya dilepas dari pengelompokan ini.")) return;
+          tampilPesan("Membubarkan...", false);
+          isiRelasi(anggota.map(function (o) { return o.id; }), "").then(function () {
+            return hapusRecord("kelompok_obat", k.id);
+          }).then(function () {
+            data.kel = data.kel.filter(function (x) { return x.id !== k.id; });
+            tampilPesan("Dibubarkan.", false);
+            gambarSemua();
+          }, function (err) { tanganiErr(err); gambarSemua(); });
+        });
+        var total = 0;
+        anggota.forEach(function (o) { total += Number(o.stok_sistem) || 0; });
+        var panel = el("section", { class: "panel", style: "margin-bottom:10px" }, [
+          el("div", { style: "display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between" }, [
+            el("strong", {}, k.nama + " (" + anggota.length + " obat" + (mode === "sama" ? ", total stok " + formatAngka(total) : "") + ")"),
+            el("span", { style: "display:flex; gap:8px" }, [tombolNama, tombolBubar])
+          ])
+        ]);
+        anggota.forEach(function (o) {
+          var lepas = el("button", { type: "button", class: "btn btn-garis", style: "margin-left:auto" }, "Lepas");
+          lepas.addEventListener("click", function () {
+            isiRelasi([o.id], "").then(function () {
+              if (!anggotaDari(k.id).length) {
+                return hapusRecord("kelompok_obat", k.id).then(function () {
+                  data.kel = data.kel.filter(function (x) { return x.id !== k.id; });
+                });
+              }
+            }).then(function () { tampilPesan("Dilepas.", false); gambarSemua(); }, function (err) { tanganiErr(err); gambarSemua(); });
+          });
+          panel.appendChild(barisObat(o, lepas));
+        });
+        if (!anggota.length) panel.appendChild(el("p", { class: "pudar", style: "margin:6px 0 0" }, "Belum ada anggota."));
+        wadah.appendChild(panel);
+      });
+    }
+
+    // ----- Bagian 2: saran otomatis -----
+    function gambarSaran(wadah) {
+      var f = bidang();
+      var abaikan = bacaAbaikan();
+      var kandidat = carikembarObat(data.obat.filter(function (o) { return o.aktif !== false && !o[f]; }), mode)
+        .filter(function (g) { return abaikan.indexOf(kunciGrup(g)) === -1; });
+      kandidat.sort(function (a, b) {
+        function lintas(g) { var s = {}; g.forEach(function (o) { s[o.kategori] = 1; }); return Object.keys(s).length > 1 ? 0 : 1; }
+        return lintas(a) - lintas(b) || b.length - a.length;
+      });
+      wadah.appendChild(el("h3", { style: "margin:16px 0 4px" }, "Saran otomatis (" + kandidat.length + ")"));
+      wadah.appendChild(el("p", { class: "pudar", style: "margin:0 0 8px" }, mode === "sama"
+        ? "Obat aktif dengan nama sama setelah dinormalkan (huruf besar-kecil, tanda baca, isi kurung, kata tab/tablet diabaikan), belum punya kelompok. Centang yang benar-benar sama."
+        : "Obat aktif dengan nama dasar sama tapi angka kekuatan/ukuran atau bentuknya beda, belum punya variasi. Pasangan beda nama (mis. merek vs generik) tidak terdeteksi di sini; pakai tambah manual."));
+      if (!kandidat.length) {
+        wadah.appendChild(el("p", { class: "pudar", style: "margin:0" }, "Tidak ada saran."));
+        return;
+      }
+      var BATAS = 40;
+      kandidat.slice(0, BATAS).forEach(function (g) {
+        var cekList = [];
+        var inpNama = el("input", { type: "text", class: "mob-inp", style: "min-width:200px; flex:1 1 200px" });
+        inpNama.value = (mode === "sama" ? g[0].nama_utama : normNamaKelompok(g[0].nama_utama, "variasi")) || g[0].nama_utama || "";
+        if (mode === "variasi") inpNama.value = inpNama.value.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+        var tombolBuat = el("button", { type: "button", class: "btn btn-utama" }, "Jadikan " + NAMA_MODE[mode].toLowerCase());
+        var tombolAbai = el("button", { type: "button", class: "btn btn-garis" }, "Bukan kembar");
+        var panel = el("section", { class: "panel", style: "margin-bottom:10px" });
+        g.forEach(function (o) {
+          var cb = el("input", { type: "checkbox", "aria-label": "Pilih " + (o.nama_utama || o.kode) });
+          cb.checked = true;
+          cekList.push({ cb: cb, o: o });
+          panel.appendChild(el("label", { style: "display:flex; gap:8px; align-items:flex-start" }, [cb, barisObat(o)]));
+        });
+        panel.appendChild(el("div", { style: "display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px" }, [inpNama, tombolBuat, tombolAbai]));
+        tombolBuat.addEventListener("click", function () {
+          var ids = cekList.filter(function (c) { return c.cb.checked; }).map(function (c) { return c.o.id; });
+          var nama = inpNama.value.trim();
+          if (ids.length < 2) { tampilPesan("Pilih minimal dua obat.", true); return; }
+          if (!nama) { tampilPesan("Isi nama " + NAMA_MODE[mode].toLowerCase() + " dulu.", true); return; }
+          tombolBuat.disabled = true;
+          jadikan(nama, ids, "");
+        });
+        tombolAbai.addEventListener("click", function () {
+          var a = bacaAbaikan(); a.push(kunciGrup(g)); simpanAbaikan(a);
+          gambarSemua();
+        });
+        wadah.appendChild(panel);
+      });
+      if (kandidat.length > BATAS) {
+        wadah.appendChild(el("p", { class: "pudar" }, "Menampilkan " + BATAS + " pertama dari " + kandidat.length + ". Setelah ini diproses, sisanya muncul."));
+      }
+    }
+
+    // ----- Bagian 3: tambah manual -----
+    function gambarManual(wadah) {
+      var pilihan = [];   // obat terpilih
+      var daftarPilih = el("div", {});
+      var inpNama = el("input", { type: "text", class: "mob-inp", placeholder: "Nama " + NAMA_MODE[mode].toLowerCase() + " baru", style: "min-width:200px; flex:1 1 200px" });
+      var pilKel = el("select", { class: "mob-inp", "aria-label": "Masukkan ke yang sudah ada" });
+      var tombolSimpan = el("button", { type: "button", class: "btn btn-utama" }, "Simpan");
+      var tombolMode2 = tombolSimpan;
+
+      function isiPilKel() {
+        pilKel.textContent = "";
+        pilKel.appendChild(el("option", { value: "" }, "— Buat " + NAMA_MODE[mode].toLowerCase() + " baru —"));
+        data.kel.filter(function (k) { return k.tingkat === mode; })
+          .sort(function (a, b) { return (a.nama || "").localeCompare(b.nama || ""); })
+          .forEach(function (k) { pilKel.appendChild(el("option", { value: k.id }, k.nama)); });
+      }
+      function gambarPilih() {
+        daftarPilih.textContent = "";
+        if (!pilihan.length) {
+          daftarPilih.appendChild(el("p", { class: "pudar", style: "margin:6px 0" }, "Belum ada obat dipilih."));
+        }
+        pilihan.forEach(function (o) {
+          var x = el("button", { type: "button", class: "btn btn-garis", style: "margin-left:auto", "aria-label": "Buang " + (o.nama_utama || o.kode) }, "✕");
+          x.addEventListener("click", function () {
+            pilihan = pilihan.filter(function (p) { return p.id !== o.id; });
+            gambarPilih();
+          });
+          var ada = o[bidang()] ? kelDari(o[bidang()]) : null;
+          daftarPilih.appendChild(barisObat(o, ada
+            ? el("span", { class: "pudar" }, " · sekarang di \"" + ada.nama + "\" (akan dipindah)") : null));
+          daftarPilih.lastChild.appendChild(x);
+        });
+        inpNama.hidden = !!pilKel.value;
+      }
+      isiPilKel();
+      pilKel.addEventListener("change", gambarPilih);
+
+      var cari = buatCariObat(data.obat, function (o) {
+        if (!pilihan.some(function (p) { return p.id === o.id; })) pilihan.push(o);
+        gambarPilih();
+      }, { tampilToggleNonaktif: true });
+
+      tombolSimpan.addEventListener("click", function () {
+        var kelId = pilKel.value;
+        var nama = inpNama.value.trim();
+        var minimal = kelId ? 1 : 2;
+        if (pilihan.length < minimal) { tampilPesan(kelId ? "Pilih minimal satu obat." : "Pilih minimal dua obat.", true); return; }
+        if (!kelId && !nama) { tampilPesan("Isi nama " + NAMA_MODE[mode].toLowerCase() + " dulu.", true); return; }
+        tombolSimpan.disabled = true;
+        jadikan(nama, pilihan.map(function (o) { return o.id; }), kelId);
+      });
+
+      wadah.appendChild(el("h3", { style: "margin:16px 0 4px" }, "Tambah manual"));
+      wadah.appendChild(el("p", { class: "pudar", style: "margin:0 0 8px" },
+        "Cari obat apa saja (mis. merek dan generik dengan nama berbeda), pilih dua atau lebih, lalu simpan ke " + NAMA_MODE[mode].toLowerCase() + " baru atau yang sudah ada."));
+      wadah.appendChild(el("section", { class: "panel" }, [
+        cari, daftarPilih,
+        el("div", { style: "display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px" }, [pilKel, inpNama, tombolMode2])
+      ]));
+      gambarPilih();
+    }
+
+    function gambarSemua() {
+      isiMode.textContent = "";
+      Object.keys(tombolMode).forEach(function (m) {
+        tombolMode[m].className = "btn " + (m === mode ? "btn-utama" : "btn-garis");
+        tombolMode[m].setAttribute("aria-pressed", m === mode ? "true" : "false");
+      });
+      gambarYangAda(isiMode);
+      gambarSaran(isiMode);
+      gambarManual(isiMode);
+    }
+
+    area.appendChild(el("p", { class: "pudar", style: "margin:0 0 8px" },
+      "Kelompok = barang yang sama tapi beda record/kategori (generik vs buffer, alkohol swab di beberapa kategori); stoknya nanti digabung. Variasi = barang serumpun beda ukuran/kekuatan/merek; nanti hanya muncul sebagai saran saat stok yang dicari habis. Alat ini tidak mengubah stok maupun mutasi."));
+    var barMode = el("div", { class: "alat", style: "gap:8px; margin-bottom:8px" });
+    ["sama", "variasi"].forEach(function (m) {
+      var t = el("button", { type: "button", class: "btn btn-garis" }, NAMA_MODE[m]);
+      t.addEventListener("click", function () { mode = m; tampilPesan("", false); if (data) gambarSemua(); });
+      tombolMode[m] = t;
+      barMode.appendChild(t);
+    });
+    area.appendChild(barMode);
+    area.appendChild(pesan);
+    area.appendChild(isiMode);
+
+    function muat() {
+      isiMode.textContent = "";
+      isiMode.appendChild(el("p", { class: "status-koneksi" }, "Memuat obat dan kelompok..."));
+      Promise.all([
+        fetchSemua("daftar_obat", { sort: "kode", expand: "kategori" }),
+        fetchSemua("kelompok_obat", { sort: "nama" })
+      ]).then(function (h) {
+        data = { obat: h[0], kel: h[1] };
+        gambarSemua();
+      }, function (err) {
+        if (err && err.status === 404) {
+          isiMode.textContent = "";
+          isiMode.appendChild(el("p", { class: "pesan galat" }, "Koleksi kelompok_obat atau field kelompok/variasi belum ada di PocketBase."));
+          return;
+        }
+        tanganiGalat(err, muat, isiMode);
+      });
     }
     muat();
   }
@@ -5953,7 +6290,7 @@
   // Master data di halaman pengaturan (tab)
   function tabMasterPengaturan(aktif) {
     var nav = el("nav", { class: "tab tab-kecil", "aria-label": "Jenis data" });
-    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"], ["tinjau", "Tinjau obat"]].forEach(function (t) {
+    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"], ["tinjau", "Tinjau obat"], ["kelompok", "Kelompok & variasi"]].forEach(function (t) {
       var a = el("a", { href: "#/pengaturan/master/" + t[0] }, t[1]);
       if (t[0] === aktif) a.setAttribute("aria-current", "page");
       nav.appendChild(a);
@@ -5962,7 +6299,7 @@
   }
 
   function renderMasterDiArea(area, sub) {
-    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori, tinjau: tinjauObat };
+    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori, tinjau: tinjauObat, kelompok: kelompokObat };
     if (!bagian[sub]) sub = "obat";
     area.appendChild(tabMasterPengaturan(sub));
     var konten = el("div", {});
