@@ -1096,7 +1096,7 @@
     // Muat unit sumber (tipe = "sumber") dan daftar obat aktif paralel
     Promise.all([
       LPLPO.daftar("unit", { perPage: 100, sort: "nama", filter: 'tipe = "sumber" && aktif = true' }),
-      LPLPO.daftar("daftar_obat", { perPage: 500, sort: "kode", expand: "kategori" })
+      fetchSemua("daftar_obat", { sort: "kode", expand: "kategori" }).then(function (l) { return { items: l }; })
     ]).then(function (hasil) {
       area.textContent = "";
       var unitList  = hasil[0].items;
@@ -1706,7 +1706,7 @@
 
     Promise.all([
       LPLPO.daftar("unit", { perPage: 100, sort: "nama", filter: 'tipe = "penerima" && aktif = true' }),
-      LPLPO.daftar("daftar_obat", { perPage: 500, sort: "kode", expand: "kategori", filter: "aktif = true" }),
+      fetchSemua("daftar_obat", { sort: "kode", expand: "kategori", filter: "aktif = true" }).then(function (l) { return { items: l }; }),
       LPLPO.daftar("permintaan_unit", { perPage: 50, sort: "-created", filter: 'status = "pending"', expand: "unit" })
     ]).then(function (hasil) {
       area.textContent = "";
@@ -3160,7 +3160,8 @@
 
     kotak.appendChild(el("p", { class: "status-koneksi" }, "Memuat daftar obat..."));
 
-    LPLPO.daftar("daftar_obat", { perPage: 500, sort: "kode", filter: "aktif=true && pakai_batch=true", expand: "kategori" })
+    fetchSemua("daftar_obat", { sort: "kode", filter: "aktif=true && pakai_batch=true", expand: "kategori" })
+      .then(function (l) { return { items: l }; })
       .then(function (dObat) {
         kotak.textContent = "";
         kotak.appendChild(el("h3", { style: "margin-top:0" }, judulModal));
