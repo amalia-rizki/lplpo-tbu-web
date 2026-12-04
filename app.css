@@ -758,16 +758,27 @@
 .kat-coklat  { background: #fef3c7; color: #92400e; }
 .kat-pink    { background: #fce7f3; color: #9d174d; }
 .kat-abu     { background: var(--hijau-muda); color: var(--hijau-teks); }
+/* Mode gelap otomatis (ikut HP/komputer) kecuali dipaksa terang */
 @media (prefers-color-scheme: dark) {
-  .kat-biru   { background: #1e3a5f; color: #93c5fd; }
-  .kat-hijau  { background: #14532d; color: #86efac; }
-  .kat-ungu   { background: #3b1f6e; color: #c4b5fd; }
-  .kat-oranye { background: #431407; color: #fdba74; }
-  .kat-merah  { background: #450a0a; color: #fca5a5; }
-  .kat-teal   { background: #042f2e; color: #5eead4; }
-  .kat-coklat { background: #451a03; color: #fcd34d; }
-  .kat-pink   { background: #500724; color: #f9a8d4; }
+  :root:not([data-mode="terang"]) .kat-biru { background: #1e3a5f; color: #93c5fd; }
+  :root:not([data-mode="terang"]) .kat-hijau { background: #14532d; color: #86efac; }
+  :root:not([data-mode="terang"]) .kat-ungu { background: #3b1f6e; color: #c4b5fd; }
+  :root:not([data-mode="terang"]) .kat-oranye { background: #431407; color: #fdba74; }
+  :root:not([data-mode="terang"]) .kat-merah { background: #450a0a; color: #fca5a5; }
+  :root:not([data-mode="terang"]) .kat-teal { background: #042f2e; color: #5eead4; }
+  :root:not([data-mode="terang"]) .kat-coklat { background: #451a03; color: #fcd34d; }
+  :root:not([data-mode="terang"]) .kat-pink { background: #500724; color: #f9a8d4; }
 }
+/* Mode gelap dipilih manual */
+:root[data-mode="gelap"] .kat-biru { background: #1e3a5f; color: #93c5fd; }
+:root[data-mode="gelap"] .kat-hijau { background: #14532d; color: #86efac; }
+:root[data-mode="gelap"] .kat-ungu { background: #3b1f6e; color: #c4b5fd; }
+:root[data-mode="gelap"] .kat-oranye { background: #431407; color: #fdba74; }
+:root[data-mode="gelap"] .kat-merah { background: #450a0a; color: #fca5a5; }
+:root[data-mode="gelap"] .kat-teal { background: #042f2e; color: #5eead4; }
+:root[data-mode="gelap"] .kat-coklat { background: #451a03; color: #fcd34d; }
+:root[data-mode="gelap"] .kat-pink { background: #500724; color: #f9a8d4; }
+
 
 /* ---- Mode LIST ---- */
 .hist-list { border: 1px solid var(--garis); border-radius: var(--radius); overflow: hidden; }
@@ -1029,9 +1040,13 @@
   font-style: normal; margin-left: 6px;
 }
 
+/* Mode gelap otomatis (ikut HP/komputer) kecuali dipaksa terang */
 @media (prefers-color-scheme: dark) {
-  .modal-overlay { background: rgba(0,0,0,0.6); }
+  :root:not([data-mode="terang"]) .modal-overlay { background: rgba(0,0,0,0.6); }
 }
+/* Mode gelap dipilih manual */
+:root[data-mode="gelap"] .modal-overlay { background: rgba(0,0,0,0.6); }
+
 
 /* ---------- Dashboard: batch expired ---------- */
 .db-expired-wrap { margin-top: 20px; }
@@ -1108,3 +1123,35 @@ tr.so-ditandai td:first-child { box-shadow: inset 3px 0 0 var(--koral); }
 
 /* Tanda per obat: panel diberi garis aksen koral */
 .so-grup-obat.so-ditandai-obat { box-shadow: inset 3px 0 0 var(--koral); background: color-mix(in srgb, var(--koral) 6%, transparent); }
+
+/* Pengeluaran lintas kelompok: batch diambil dari obat lain dalam kelompok yang sama */
+.pnr-lintas { border-left: 4px solid #D97706; padding-left: 8px; }
+.pnr-penanda { margin: 4px 0 6px; padding: 5px 10px; font-size: 14px; font-weight: 600; line-height: 1.4; border-radius: 6px; color: var(--tinta); background: color-mix(in srgb, #D97706 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #D97706 55%, transparent); }
+.pnr-penanda[hidden] { display: none; }
+
+/* ---------- Pengaturan: menu tegak + isi ---------- */
+.peng { display: block; }
+.peng-menu { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.peng-menu a { display: block; padding: 12px 14px; border: 1px solid var(--garis); border-radius: var(--radius-kartu); background: var(--kartu); color: var(--tinta); text-decoration: none; }
+.peng-menu a strong { display: block; font-size: 17px; }
+.peng-menu a span { display: block; margin-top: 2px; font-size: 14px; color: var(--tinta-pudar); }
+.peng-menu a[aria-current="page"] { border-color: var(--hijau-teks); box-shadow: inset 0 0 0 1px var(--hijau-teks); }
+.peng-kembali { display: inline-block; margin: 0 0 12px; font-weight: 600; }
+.peng-judul { margin: 0 0 12px; font-size: 22px; }
+@media (max-width: 899px) {
+  .peng:not(.ada-isi) .peng-isi { display: none; }
+  .peng.ada-isi .peng-menu { display: none; }
+}
+@media (min-width: 900px) {
+  .peng { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .peng-menu { margin: 0; }
+  .peng-kembali { display: none; }
+}
+
+/* ---------- Pengaturan Umum: tema, mode, dashboard ---------- */
+.tema-pilihan { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 16px; }
+.tema-kartu { display: flex; flex-direction: column; gap: 6px; min-width: 120px; padding: 10px; border: 2px solid var(--garis); border-radius: var(--radius-kartu); background: var(--kartu); color: var(--tinta); cursor: pointer; font: inherit; text-align: left; }
+.tema-kartu[aria-pressed="true"] { border-color: var(--hijau-teks); box-shadow: 0 0 0 1px var(--hijau-teks); }
+.tema-contoh { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--garis); }
+.tema-contoh span { flex: 1; }
+.umum-cek { display: flex; align-items: center; gap: 8px; margin: 6px 0; }

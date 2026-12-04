@@ -1,6 +1,16 @@
 // Kerangka aplikasi: pemeriksaan sesi, menu, dan perpindahan halaman lewat #/halaman atau #/halaman/bagian.
 // Setiap halaman baru cukup menambah satu fungsi render dan satu baris di DAFTAR_HALAMAN.
 (function () {
+  // Tema warna dan mode terang/gelap (disimpan di perangkat ini)
+  function terapkanTampilan() {
+    var tema = "", mode = "";
+    try { tema = localStorage.getItem("lplpo_tema") || ""; mode = localStorage.getItem("lplpo_mode") || ""; } catch (e) {}
+    var root = document.documentElement;
+    if (tema === "biru" || tema === "ungu") root.setAttribute("data-tema", tema); else root.removeAttribute("data-tema");
+    if (mode === "terang" || mode === "gelap") root.setAttribute("data-mode", mode); else root.removeAttribute("data-mode");
+  }
+  terapkanTampilan();
+
   var isi = document.getElementById("isi");
   var menu = document.getElementById("menu");
 
@@ -110,6 +120,22 @@
     return (tgl.getFullYear() - sekarang.getFullYear()) * 12 + (tgl.getMonth() - sekarang.getMonth());
   }
 
+  // Item dashboard yang ditampilkan (per perangkat). Item baru cukup ditambahkan di sini.
+  var ITEM_DASHBOARD = [
+    { kunci: "angka", label: "Kartu angka ringkasan (obat, kategori, unit, batch, mutasi)" },
+    { kunci: "expired", label: "Batch mendekati expired" }
+  ];
+  function bacaItemDashboard() {
+    var hasil = {};
+    var simpan = {};
+    try { simpan = JSON.parse(localStorage.getItem("lplpo_dashboard_item") || "{}") || {}; } catch (e) {}
+    ITEM_DASHBOARD.forEach(function (it) { hasil[it.kunci] = simpan[it.kunci] !== false; });
+    return hasil;
+  }
+  function simpanItemDashboard(obj) {
+    try { localStorage.setItem("lplpo_dashboard_item", JSON.stringify(obj)); } catch (e) {}
+  }
+
   function renderDashboard() {
     isi.textContent = "";
     isi.appendChild(judul("Dashboard", "Ringkasan data yang tersimpan di server."));
@@ -131,6 +157,7 @@
           ["Batch", h[3]],
           ["Mutasi tercatat", h[4]]
         ];
+        var item = bacaItemDashboard();
         var grid = el("div", { class: "kartu-angka" });
         data.forEach(function (d) {
           grid.appendChild(el("div", { class: "panel" }, [
@@ -138,13 +165,20 @@
             el("div", { class: "nama-angka" }, d[0])
           ]));
         });
-        muat.replaceWith(grid);
-        isi.appendChild(el("p", { class: "status-koneksi" }, "Tersambung ke " + window.LPLPO_CONFIG.API.replace("https://", "") + "."));
+        if (item.angka) muat.replaceWith(grid); else muat.remove();
+        if (item.angka) isi.appendChild(el("p", { class: "status-koneksi" }, "Tersambung ke " + window.LPLPO_CONFIG.API.replace("https://", "") + "."));
 
         // Section batch mendekati expired
-        var areaBatch = el("div", { class: "db-expired-wrap" });
-        isi.appendChild(areaBatch);
-        muatDashboardExpired(areaBatch);
+        if (item.expired) {
+          var areaBatch = el("div", { class: "db-expired-wrap" });
+          isi.appendChild(areaBatch);
+          muatDashboardExpired(areaBatch);
+        }
+        if (!item.angka && !item.expired) {
+          isi.appendChild(el("p", { class: "status-koneksi" }, [
+            "Semua item dashboard dimatikan. Atur di ", el("a", { href: "#/pengaturan/umum" }, "Pengaturan → Umum"), "."
+          ]));
+        }
       },
       function (err) {
         if (err.status === 401 || err.status === 403) return keLogin();
@@ -227,26 +261,6 @@
   var NAMA_TIPE = { sumber: "Sumber", penerima: "Penerima" };
   var NAMA_KATEGORI_UNIT = { reguler: "Reguler", non_reguler: "Non-reguler", luar: "Luar" };
 
-  function tabMaster(aktif) {
-    var nav = el("nav", { class: "tab", "aria-label": "Jenis data" });
-    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"], ["tinjau", "Tinjau obat"], ["kelompok", "Kelompok & variasi"]].forEach(function (t) {
-      var a = el("a", { href: "#/master/" + t[0] }, t[1]);
-      if (t[0] === aktif) a.setAttribute("aria-current", "page");
-      nav.appendChild(a);
-    });
-    return nav;
-  }
-
-  function renderMaster(sub) {
-    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori, tinjau: tinjauObat, kelompok: kelompokObat };
-    if (!bagian[sub]) sub = "obat";
-    isi.textContent = "";
-    isi.appendChild(judul("Master data", "Obat, unit, dan kategori yang tersimpan di server. Tombol Aktif/Nonaktif langsung menyimpan; tombol Ubah membuka formulir."));
-    isi.appendChild(tabMaster(sub));
-    var area = el("div", { class: "batas-dalam" });
-    isi.appendChild(area);
-    bagian[sub](area);
-  }
 
   // ---------- Master data: pembantu ubah data ----------
   // Tombol Aktif/Nonaktif: simpan langsung ke server, lalu perbarui tampilan tombol di tempat.
@@ -1148,6 +1162,21 @@
   // ---------- Modal tambah obat baru ----------
   // obatList: array live (akan di-push obat baru setelah simpan)
   // onBerhasil(obatBaru): dipanggil setelah POST berhasil
+  // Kode otomatis: angka tertinggi di antara SEMUA obat berkode "<kodeKategori>-<angka>" (lintas kategori) + 1.
+  function kodeObatBerikutnya(katKode) {
+    var awalan = katKode + "-";
+    return fetchSemua("daftar_obat", { filter: 'kode ~ "' + awalan + '"', fields: "kode" }).then(function (list) {
+      var maks = 0;
+      list.forEach(function (o) {
+        var k = String(o.kode || "");
+        if (k.indexOf(awalan) !== 0) return;
+        var m = k.slice(awalan.length).match(/^(\d+)$/);
+        if (m) maks = Math.max(maks, parseInt(m[1], 10));
+      });
+      return awalan + String(maks + 1).padStart(3, "0");
+    });
+  }
+
   function buatModalObatBaru(obatList, onBerhasil) {
     var overlay = el("div", { class: "modal-overlay", role: "dialog", "aria-modal": "true", "aria-label": "Tambah obat baru" });
 
@@ -1176,6 +1205,19 @@
     var inpSatuan = el("input", { type: "text", id: "mob-satuan", class: "mob-inp", placeholder: "Contoh: Tab, Kapsul, Vial", autocomplete: "off" });
     var pilKategori = el("select", { id: "mob-kategori", class: "mob-inp" }, [el("option", { value: "" }, "— Memuat kategori... —")]);
     var inpKode = el("input", { type: "text", id: "mob-kode", class: "mob-inp", placeholder: "Kode (otomatis jika kosong)", autocomplete: "off" });
+    // Saran kode otomatis: diisi ke kolom Kode begitu kategori dipilih (boleh diubah)
+    var kodeSaran = "";
+    pilKategori.addEventListener("change", function () {
+      var kv = pilKategori.value.split("|");
+      var kk = kv[1] || "";
+      if (!kv[0] || !kk) return;
+      if (inpKode.value.trim() && inpKode.value.trim() !== kodeSaran) return; // sudah diketik sendiri
+      inpKode.placeholder = "Menghitung kode...";
+      kodeObatBerikutnya(kk).then(function (kode) {
+        if (!inpKode.value.trim() || inpKode.value.trim() === kodeSaran) { inpKode.value = kode; kodeSaran = kode; }
+        inpKode.placeholder = "Kode (otomatis jika kosong)";
+      }, function () { inpKode.placeholder = "Kode (otomatis jika kosong)"; });
+    });
     // Muat kategori
     LPLPO.daftar("kategori", { perPage: 100, sort: "urutan" }).then(function (d) {
       pilKategori.textContent = "";
@@ -1233,13 +1275,25 @@
           tutup();
           onBerhasil(obatBaru);
         }, function (err) {
-          pesan.textContent = err.pesan || "Gagal menyimpan. Cek kode duplikat.";
-          pesan.className = "pesan galat"; pesan.hidden = false;
-          tombolSimpan.disabled = false; tombolSimpan.textContent = "Simpan obat baru";
+          // Periksa dulu apakah kodenya bentrok, supaya pesannya jelas
+          LPLPO.daftar("daftar_obat", { filter: 'kode = "' + kodeAkhir + '"', perPage: 1 }).then(function (d) {
+            if (d.items.length) {
+              pesan.textContent = "Kode " + kodeAkhir + " sudah dipakai obat lain (" + (d.items[0].nama_utama || "") + "). Ganti kodenya lalu simpan lagi.";
+              inpKode.value = kodeAkhir; 
+            } else {
+              pesan.textContent = (err && err.pesan) || "Gagal menyimpan.";
+            }
+            pesan.className = "pesan galat"; pesan.hidden = false;
+            tombolSimpan.disabled = false; tombolSimpan.textContent = "Simpan obat baru";
+          }, function () {
+            pesan.textContent = (err && err.pesan) || "Gagal menyimpan.";
+            pesan.className = "pesan galat"; pesan.hidden = false;
+            tombolSimpan.disabled = false; tombolSimpan.textContent = "Simpan obat baru";
+          });
         });
       };
 
-      if (kodeManual) {
+      if (kodeManual && kodeManual !== kodeSaran) {
         // Validasi unik
         LPLPO.daftar("daftar_obat", { filter: 'kode = "' + kodeManual + '"', perPage: 1 }).then(function (d) {
           if (d.items.length) {
@@ -1252,16 +1306,11 @@
           }
         });
       } else {
-        // Auto-generate: ambil kode tertinggi di kategori, tambah 1
-        LPLPO.daftar("daftar_obat", { filter: 'kategori = "' + katId + '"', sort: "-kode", perPage: 1 }).then(function (d) {
-          var nextNum = 1;
-          if (d.items.length) {
-            var lastKode = d.items[0].kode || "";
-            var m = lastKode.match(/(\d+)$/);
-            if (m) nextNum = parseInt(m[1], 10) + 1;
-          }
-          var kodeGen = katKode + "-" + String(nextNum).padStart(3, "0");
-          lanjutSimpan(kodeGen);
+        // Kode kosong atau masih saran otomatis: hitung ulang saat menyimpan (data bisa berubah sejak disarankan)
+        kodeObatBerikutnya(katKode).then(lanjutSimpan, function (err) {
+          pesan.textContent = "Gagal menghitung kode otomatis: " + ((err && err.pesan) || "kesalahan jaringan") + ". Isi kode manual.";
+          pesan.className = "pesan galat"; pesan.hidden = false;
+          tombolSimpan.disabled = false; tombolSimpan.textContent = "Simpan obat baru";
         });
       }
     });
@@ -1667,14 +1716,22 @@
     if (inpEDYy) inpEDYy.addEventListener("keydown", function (e) {
       if (e.key === "Enter") { e.preventDefault(); inpJumlah.focus(); }
     });
-    inpED.el.addEventListener("focusout", function () {
-      var mm = inpED.el.querySelector(".tgl-mm").value;
-      var yy = inpED.el.querySelector(".tgl-yy").value;
-      // ED boleh kosong — batch tanpa expired_date tetap valid
-      if (mm && yy && yy.length === 4) b.ed = yy + "-" + mm.padStart(2,"0") + "-01";
-      else if (!mm && !yy) b.ed = "";
-      // jika hanya sebagian diisi, biarkan b.ed tetap seperti sebelumnya
-    });
+    // Baca ED dari kolom bulan/tahun. Dipanggil setiap input/ubah dan sekali lagi saat review, supaya ED
+    // tidak hilang walau fokus belum pindah (mis. langsung menekan tombol simpan).
+    function bacaEDDariKolom() {
+      var mm = inpED.el.querySelector(".tgl-mm").value.trim();
+      var yy = inpED.el.querySelector(".tgl-yy").value.trim();
+      b._edSalah = false;
+      if (!mm && !yy) { b.ed = ""; return; } // ED boleh kosong — batch tanpa expired_date tetap valid
+      var bln = parseInt(mm, 10);
+      if (yy.length === 2) yy = "20" + yy; // "28" dibaca 2028
+      if (mm && yy.length === 4 && bln >= 1 && bln <= 12) b.ed = yy + "-" + String(bln).padStart(2, "0") + "-01";
+      else { b.ed = ""; b._edSalah = true; } // terisi sebagian atau tidak valid
+    }
+    b._bacaED = bacaEDDariKolom;
+    inpED.el.addEventListener("input", bacaEDDariKolom);
+    inpED.el.addEventListener("change", bacaEDDariKolom);
+    inpED.el.addEventListener("focusout", bacaEDDariKolom);
     var formBaru = el("span", { class: "pnr-form-baru", hidden: !b._batchBaru }, [inpNoBatch, inpED.el]);
 
     pilBatch.addEventListener("change", function () {
@@ -1744,6 +1801,14 @@
       pesanLama.className = "pesan galat"; pesanLama.hidden = false; return;
     }
     var aktif = state.baris.filter(function (b) { return !b._hapus; });
+    // Baca ulang ED dari kolom (jaga-jaga fokus belum pindah), lalu tolak ED yang terisi sebagian/tidak valid
+    aktif.forEach(function (b) { if (b._batchBaru && typeof b._bacaED === "function") b._bacaED(); });
+    var edSalah = aktif.filter(function (b) { return b._batchBaru && b._edSalah; });
+    if (edSalah.length) {
+      var namaEd = (obatList.filter(function (o) { return o.id === edSalah[0].obatId; })[0] || {}).nama_utama || "";
+      pesanLama.textContent = "ED batch baru " + (namaEd ? "(" + namaEd + ") " : "") + "belum benar: isi bulan (01-12) dan tahun (mis. 2028), atau kosongkan keduanya.";
+      pesanLama.className = "pesan galat"; pesanLama.hidden = false; return;
+    }
     var valid = aktif.filter(function (b) {
       return b.jumlah && Number(b.jumlah) > 0 && penerimaanBatchOk(b);
     });
@@ -1780,7 +1845,7 @@
       var obat = obatList.filter(function (o) { return o.id === b.obatId; })[0] || {};
       var batchLabel = "Tanpa batch";
       if (b._batchBaru) {
-        batchLabel = labelBatch({ nomor_batch: b.noBatch, expired_date: b.ed }) + " (baru)";
+        batchLabel = labelBatch({ nomor_batch: b.noBatch, expired_date: b.ed }) + (b.ed ? "" : " · tanpa ED") + " (baru)";
       } else if (b.batchId) {
         batchLabel = b.noBatch || "batch ada";
       }
@@ -2186,9 +2251,14 @@
     valid.forEach(function (b, i) {
       var obat = obatList.filter(function (o) { return o.id === b.obatId; })[0] || {};
       var batchLabel = b.tanpaBatch ? "Tanpa batch" : (b.batchNomor || b.batchId || "");
+      var pemilik = (!b.tanpaBatch && b.milikObatId && b.milikObatId !== b.obatId)
+        ? (obatList.filter(function (o) { return o.id === b.milikObatId; })[0] || null) : null;
       tbody.appendChild(el("tr", {}, [
         el("td", { class: "pudar", style: "font-size:12px;padding-right:4px" }, String(i + 1)),
-        el("td", {}, obat.nama_utama || b.obatId),
+        el("td", {}, pemilik
+          ? [obat.nama_utama || b.obatId, el("span", { class: "pnr-penanda", style: "display:block; margin-top:4px" },
+              "↪ Diambil dari: " + (pemilik.nama_utama || pemilik.kode || ""))]
+          : (obat.nama_utama || b.obatId)),
         el("td", { class: "pudar", style: "font-size:12px" }, batchLabel),
         el("td", { class: "n", style: "text-align:right;font-variant-numeric:tabular-nums" },
           formatAngka(Number(b.jumlah)) + " " + (obat.satuan || ""))
@@ -2339,7 +2409,22 @@
       var o = obatDariId(pem);
       var kat = o.expand && o.expand.kategori;
       var tag = (kat && (kat.nama_singkat || kat.nama || kat.kode)) || o.kode || "";
-      return labelBatch(bt) + (pem === b.obatId ? "" : " · " + (o.nama_utama || o.kode || "")) + (tag ? " (" + tag + ")" : "");
+      if (pem === b.obatId) return labelBatch(bt);
+      return "↪ " + labelBatch(bt) + " · " + (o.nama_utama || o.kode || "") + (tag ? " (" + tag + ")" : "");
+    }
+    // Penanda jelas bila batch yang dipilih milik obat lain dalam kelompok
+    var penandaLintas = el("div", { class: "pnr-penanda", hidden: true });
+    bungkus.appendChild(penandaLintas);
+    function perbaruiPenanda() {
+      var lain = !!(b.batchId && b.milikObatId && b.milikObatId !== b.obatId);
+      bungkus.classList.toggle("pnr-lintas", lain);
+      penandaLintas.textContent = "";
+      penandaLintas.hidden = !lain;
+      if (!lain) return;
+      var o = obatDariId(b.milikObatId);
+      penandaLintas.appendChild(document.createTextNode("↪ Diambil dari obat lain: " + (o.nama_utama || o.kode || "") + " "));
+      penandaLintas.appendChild(lencanaKategori(o.expand && o.expand.kategori));
+      penandaLintas.appendChild(document.createTextNode(" (diminta: " + (obat.nama_utama || obat.kode || "") + "). Stok yang berkurang: " + (o.nama_utama || "obat ini") + "."));
     }
     b.milikObatId = b.milikObatId || b.obatId;
 
@@ -2448,6 +2533,7 @@
         if (b.tanpaBatch) { b.batchNomor = "Tanpa batch"; b.milikObatId = b.obatId; }
       }
       setPilihan();
+      perbaruiPenanda();
       cekSemua();
     });
 
@@ -2461,6 +2547,7 @@
         b.batchNomor = bt ? labelBatch(bt) : "";
         b.milikObatId = bt ? pemilikBatch(bt) : b.obatId;
       }
+      perbaruiPenanda();
       cekSemua();
     });
     // Enter/Space di select → fokus ke jumlah
@@ -2589,12 +2676,12 @@
           pStokKeluar = updateStokObat(idObatMutasi, -Number(b.jumlah));
         }
         pStokKeluar.then(function () {
-          hasilList.push({ obat: obat, jumlah: Number(b.jumlah) });
+          hasilList.push({ obat: obat, jumlah: Number(b.jumlah), diminta: idObatMutasi !== b.obatId ? (obatList.filter(function (o) { return o.id === b.obatId; })[0] || null) : null });
           tombol.textContent = "Menyimpan... (" + hasilList.length + "/" + state.baris.length + ")";
           prosesBerikutnya();
         }, function () {
           // Stok gagal tapi mutasi tersimpan — lanjut
-          hasilList.push({ obat: obat, jumlah: Number(b.jumlah) });
+          hasilList.push({ obat: obat, jumlah: Number(b.jumlah), diminta: idObatMutasi !== b.obatId ? (obatList.filter(function (o) { return o.id === b.obatId; })[0] || null) : null });
           tombol.textContent = "Menyimpan... (" + hasilList.length + "/" + state.baris.length + ")";
           prosesBerikutnya();
         });
@@ -2620,7 +2707,13 @@
     });
 
     var kolom = [
-      { judul: "Nama obat", utama: true, isi: function (r) { return r.obat.nama_utama || "-"; } },
+      { judul: "Nama obat", utama: true, isi: function (r) {
+        if (!r.diminta) return r.obat.nama_utama || "-";
+        return el("span", {}, [
+          r.obat.nama_utama || "-",
+          el("span", { class: "pnr-penanda", style: "display:block; margin-top:4px" }, "↪ Diambil dari obat lain; diminta: " + (r.diminta.nama_utama || r.diminta.kode || ""))
+        ]);
+      } },
       { judul: "Kategori", isi: function (r) { return lencanaKategori(r.obat.expand && r.obat.expand.kategori); } },
       { judul: "Jumlah", angka: true, isi: function (r) { return formatAngka(r.jumlah) + " " + (r.obat.satuan || ""); } }
     ];
@@ -6151,74 +6244,131 @@
   }
 
   // ---------- Halaman: Pengaturan ----------
-  function tabPengaturan(aktif) {
-    var nav = el("nav", { class: "tab", "aria-label": "Pengaturan" });
-    [["umum", "Umum"], ["master", "Master data"]].forEach(function (t) {
-      var a = el("a", { href: "#/pengaturan/" + t[0] }, t[1]);
-      if (t[0] === aktif) a.setAttribute("aria-current", "page");
-      nav.appendChild(a);
-    });
-    return nav;
-  }
+  // Menu tegak: di HP berupa daftar lalu isi (tombol "← Pengaturan" untuk kembali); di layar lebar menu di kiri, isi di kanan.
+  var BAGIAN_PENGATURAN = [
+    { id: "umum",     nama: "Umum",     ket: "Tema, mode terang/gelap, isi dashboard", judul: "Pengaturan umum", isi: renderPengaturanUmum },
+    { id: "obat",     nama: "Obat",     ket: "Nama, satuan, aktif/nonaktif", judul: "Obat", isi: daftarObat },
+    { id: "unit",     nama: "Unit",     ket: "Unit sumber dan penerima", judul: "Unit", isi: daftarUnit },
+    { id: "kategori", nama: "Kategori", ket: "Urutan LPLPO dan warna lencana", judul: "Kategori", isi: daftarKategori },
+    { id: "tinjau",   nama: "Tinjau",   ket: "Obat yang mungkin perlu dinonaktifkan", judul: "Tinjau obat", isi: tinjauObat },
+    { id: "kelompok", nama: "Kelompok", ket: "Kelompok dan variasi obat", judul: "Kelompok & variasi obat", isi: kelompokObat }
+  ];
 
   function renderPengaturan(sub) {
-    if (!sub || sub === "") sub = "umum";
+    // Alamat lama: master, master/obat, master/tinjau, dst → bagian yang sama
+    var bagianId = (sub || "").split("?")[0];
+    if (bagianId === "master") bagianId = "obat";
+    else if (bagianId.indexOf("master/") === 0) bagianId = bagianId.slice("master/".length);
+    var adaIsi = !!bagianId;
+    var bagian = BAGIAN_PENGATURAN.filter(function (x) { return x.id === bagianId; })[0];
+    if (!bagian) { bagian = BAGIAN_PENGATURAN[0]; adaIsi = false; } // tanpa pilihan: HP tampil daftar, layar lebar tampil Umum
+
     isi.textContent = "";
     isi.appendChild(judul("Pengaturan", "Konfigurasi aplikasi dan pengelolaan master data."));
-    // Tab utama: highlight "master" jika sub adalah master atau master/xxx
-    var tabAktif = sub === "umum" ? "umum" : "master";
-    isi.appendChild(tabPengaturan(tabAktif));
-    var area = el("div", { class: "batas-dalam" });
-    isi.appendChild(area);
-    if (sub === "master") {
-      renderMasterDiArea(area, "obat");
-    } else if (sub.indexOf("master/") === 0) {
-      var subSub = sub.slice("master/".length);
-      renderMasterDiArea(area, subSub);
-    } else {
-      renderPengaturanUmum(area);
-    }
+
+    var menuNav = el("nav", { class: "peng-menu", "aria-label": "Bagian pengaturan" });
+    BAGIAN_PENGATURAN.forEach(function (x) {
+      var a = el("a", { href: "#/pengaturan/" + x.id }, [el("strong", {}, x.nama), el("span", {}, x.ket)]);
+      if (x.id === bagian.id) a.setAttribute("aria-current", "page");
+      menuNav.appendChild(a);
+    });
+    var area = el("div", { class: "peng-isi batas-dalam" }, [
+      el("a", { href: "#/pengaturan", class: "peng-kembali" }, "← Pengaturan"),
+      el("h2", { class: "peng-judul" }, bagian.judul)
+    ]);
+    var konten = el("div", {});
+    area.appendChild(konten);
+    isi.appendChild(el("div", { class: "peng" + (adaIsi ? " ada-isi" : "") }, [menuNav, area]));
+    bagian.isi(konten);
   }
 
   function renderPengaturanUmum(area) {
-    // Tombol sinkron stok sudah dipindah ke menu Stok (satu jalur saja)
-    var panelInfoStok = el("section", { class: "panel" }, [
-      el("h2", { style: "margin-top:0" }, "Sinkronkan stok"),
-      el("p", { style: "margin:0" }, [
-        document.createTextNode("Tombol sinkron stok sekarang ada di menu "),
-        el("a", { href: "#/stok" }, "Stok"),
-        document.createTextNode(" (semua obat) dan di kartu stok tiap obat (satu obat).")
-      ])
-    ]);
-    area.appendChild(panelInfoStok);
+    // ----- Tema warna -----
+    var TEMA = [
+      { id: "", nama: "Hijau daun", warna: ["#0F7B5F", "#F06A8D", "#DDF1E8"] },
+      { id: "biru", nama: "Biru laut", warna: ["#1D5FBF", "#F5A524", "#DCE8F8"] },
+      { id: "ungu", nama: "Ungu senja", warna: ["#6D3FC0", "#F06A8D", "#E7DDF6"] }
+    ];
+    var temaSekarang = "", modeSekarang = "";
+    try { temaSekarang = localStorage.getItem("lplpo_tema") || ""; modeSekarang = localStorage.getItem("lplpo_mode") || ""; } catch (e) {}
 
-    // Panel pengaturan tampilan
+    var panelTema = el("section", { class: "panel" });
+    panelTema.appendChild(el("h3", { style: "margin-top:0" }, "Tema warna"));
+    var kotakTema = el("div", { class: "tema-pilihan" });
+    var tombolTema = [];
+    TEMA.forEach(function (t) {
+      var tb = el("button", { type: "button", class: "tema-kartu" }, [
+        el("span", { class: "tema-contoh" }, t.warna.map(function (w) { return el("span", { style: "background:" + w }); })),
+        el("strong", {}, t.nama)
+      ]);
+      tb.addEventListener("click", function () {
+        temaSekarang = t.id;
+        try { if (t.id) localStorage.setItem("lplpo_tema", t.id); else localStorage.removeItem("lplpo_tema"); } catch (e) {}
+        terapkanTampilan();
+        tandai();
+      });
+      tombolTema.push([t, tb]);
+      kotakTema.appendChild(tb);
+    });
+    panelTema.appendChild(kotakTema);
+
+    panelTema.appendChild(el("h3", {}, "Mode"));
+    var kotakMode = el("div", { class: "tema-pilihan" });
+    var tombolMode = [];
+    [["", "Ikut HP/komputer"], ["terang", "Terang"], ["gelap", "Gelap"]].forEach(function (m) {
+      var tb = el("button", { type: "button", class: "tema-kartu" }, [el("strong", {}, m[1])]);
+      tb.addEventListener("click", function () {
+        modeSekarang = m[0];
+        try { if (m[0]) localStorage.setItem("lplpo_mode", m[0]); else localStorage.removeItem("lplpo_mode"); } catch (e) {}
+        terapkanTampilan();
+        tandai();
+      });
+      tombolMode.push([m, tb]);
+      kotakMode.appendChild(tb);
+    });
+    panelTema.appendChild(kotakMode);
+    panelTema.appendChild(el("p", { class: "pudar", style: "margin:0" }, "Tema dan mode tersimpan di perangkat ini saja. Warna lencana kategori tidak ikut berubah."));
+    area.appendChild(panelTema);
+
+    function tandai() {
+      tombolTema.forEach(function (p) { p[1].setAttribute("aria-pressed", p[0].id === temaSekarang ? "true" : "false"); });
+      tombolMode.forEach(function (p) { p[1].setAttribute("aria-pressed", p[0][0] === modeSekarang ? "true" : "false"); });
+    }
+    tandai();
+
+    // ----- Dashboard -----
+    var panelDb = el("section", { class: "panel", style: "margin-top:16px" });
+    panelDb.appendChild(el("h3", { style: "margin-top:0" }, "Isi dashboard"));
+    var itemSekarang = bacaItemDashboard();
+    ITEM_DASHBOARD.forEach(function (it) {
+      var cb = el("input", { type: "checkbox", id: "db-item-" + it.kunci });
+      cb.checked = itemSekarang[it.kunci];
+      cb.addEventListener("change", function () {
+        itemSekarang[it.kunci] = cb.checked;
+        simpanItemDashboard(itemSekarang);
+      });
+      panelDb.appendChild(el("div", { class: "umum-cek" }, [cb, el("label", { "for": "db-item-" + it.kunci }, it.label)]));
+    });
+
     var KUNCI_BULAN = "lplpo_expired_bulan";
     var nBulan;
-    try { nBulan = parseInt(localStorage.getItem(KUNCI_BULAN), 10) || 3; } catch(e) { nBulan = 3; }
-
-    var panelTampilan = el("section", { class: "panel", style: "margin-top:16px" });
-    panelTampilan.appendChild(el("h2", { style: "margin-top:0" }, "Preferensi tampilan"));
-
-    var lblBulan = el("label", { "for": "pref-bulan" }, "Tampilkan batch expired dalam ");
+    try { nBulan = parseInt(localStorage.getItem(KUNCI_BULAN), 10) || 3; } catch (e) { nBulan = 3; }
     var inpBulan = el("input", { type: "number", id: "pref-bulan", class: "db-exp-n", value: String(nBulan), min: "1", max: "24" });
-    var lblBulan2 = el("span", {}, " bulan ke depan (di Dashboard)");
-    var barisBulan = el("div", { class: "pref-baris", style: "margin-top:10px" }, [lblBulan, inpBulan, lblBulan2]);
-    var simpanTampilan = el("button", { type: "button", class: "btn btn-garis", style: "margin-top:10px" }, "Simpan");
-    var statusTampilan = el("span", { class: "status-koneksi", style: "margin-left:10px" }, "");
-    panelTampilan.appendChild(barisBulan);
-    panelTampilan.appendChild(el("div", {}, [simpanTampilan, statusTampilan]));
-    area.appendChild(panelTampilan);
-
-    simpanTampilan.addEventListener("click", function () {
+    var statusBulan = el("span", { class: "status-koneksi", style: "margin-left:10px" }, "");
+    inpBulan.addEventListener("change", function () {
       var v = parseInt(inpBulan.value, 10);
       if (!v || v < 1) v = 1;
       if (v > 24) v = 24;
       inpBulan.value = v;
-      try { localStorage.setItem(KUNCI_BULAN, String(v)); } catch(e) {}
-      statusTampilan.textContent = "Tersimpan.";
-      setTimeout(function () { statusTampilan.textContent = ""; }, 2000);
+      try { localStorage.setItem(KUNCI_BULAN, String(v)); } catch (e) {}
+      statusBulan.textContent = "Tersimpan.";
+      setTimeout(function () { statusBulan.textContent = ""; }, 2000);
     });
+    panelDb.appendChild(el("div", { class: "pref-baris", style: "margin-top:10px" }, [
+      el("label", { "for": "pref-bulan" }, "Batch expired ditampilkan dalam "), inpBulan, el("span", {}, " bulan ke depan"), statusBulan
+    ]));
+    panelDb.appendChild(el("p", { class: "pudar", style: "margin:10px 0 0" }, "Item dashboard tersimpan di perangkat ini saja."));
+    area.appendChild(panelDb);
   }
 
   // Fetch semua halaman dari satu collection (handle pagination PocketBase)
@@ -6315,26 +6465,6 @@
   // Jalankan array fungsi () => Promise satu per satu
   function antrianSeri(arr) {
     return arr.reduce(function (p, fn) { return p.then(fn); }, Promise.resolve());
-  }
-
-  // Master data di halaman pengaturan (tab)
-  function tabMasterPengaturan(aktif) {
-    var nav = el("nav", { class: "tab tab-kecil", "aria-label": "Jenis data" });
-    [["obat", "Obat"], ["unit", "Unit"], ["kategori", "Kategori"], ["tinjau", "Tinjau obat"], ["kelompok", "Kelompok & variasi"]].forEach(function (t) {
-      var a = el("a", { href: "#/pengaturan/master/" + t[0] }, t[1]);
-      if (t[0] === aktif) a.setAttribute("aria-current", "page");
-      nav.appendChild(a);
-    });
-    return nav;
-  }
-
-  function renderMasterDiArea(area, sub) {
-    var bagian = { obat: daftarObat, unit: daftarUnit, kategori: daftarKategori, tinjau: tinjauObat, kelompok: kelompokObat };
-    if (!bagian[sub]) sub = "obat";
-    area.appendChild(tabMasterPengaturan(sub));
-    var konten = el("div", {});
-    area.appendChild(konten);
-    bagian[sub](konten);
   }
 
   // ---------- Halaman yang belum dibuat ----------
