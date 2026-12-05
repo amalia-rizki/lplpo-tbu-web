@@ -2251,7 +2251,7 @@
     valid.forEach(function (b, i) {
       var obat = obatList.filter(function (o) { return o.id === b.obatId; })[0] || {};
       var batchLabel = b.tanpaBatch ? "Tanpa batch" : (b.batchNomor || b.batchId || "");
-      var pemilik = (!b.tanpaBatch && b.milikObatId && b.milikObatId !== b.obatId)
+      var pemilik = (b.milikObatId && b.milikObatId !== b.obatId)
         ? (obatList.filter(function (o) { return o.id === b.milikObatId; })[0] || null) : null;
       tbody.appendChild(el("tr", {}, [
         el("td", { class: "pudar", style: "font-size:12px;padding-right:4px" }, String(i + 1)),
@@ -2394,10 +2394,18 @@
         var filterBatch = anggotaKel.length
           ? "(" + anggotaKel.map(function (o) { return 'obat = "' + o.id + '"'; }).join(" || ") + ") && stok_sistem > 0"
           : 'obat = "' + b.obatId + '" && stok_sistem > 0';
+        var lain = anggotaKel.filter(function (o) { return o.id !== b.obatId; });
         state.cacheBatch[kunciCache] = Promise.all([
           daftarSemua("batch", { perPage: 200, sort: "expired_date,nomor_batch", filter: filterBatch }),
-          hitungStokTanpaBatch(b.obatId).then(null, function () { return null; })
-        ]).then(function (h) { return { batch: h[0].items, tanpa: h[1] }; });
+          hitungStokTanpaBatch(b.obatId).then(null, function () { return null; }),
+          Promise.all(lain.map(function (o) {
+            return hitungStokTanpaBatch(o.id).then(function (n) { return [o.id, n]; }, function () { return [o.id, null]; });
+          }))
+        ]).then(function (h) {
+          var tanpaLain = {};
+          h[2].forEach(function (p) { tanpaLain[p[0]] = p[1]; });
+          return { batch: h[0].items, tanpa: h[1], tanpaLain: tanpaLain };
+        });
       }
       return state.cacheBatch[kunciCache];
     }
@@ -2416,7 +2424,7 @@
     var penandaLintas = el("div", { class: "pnr-penanda", hidden: true });
     bungkus.appendChild(penandaLintas);
     function perbaruiPenanda() {
-      var lain = !!(b.batchId && b.milikObatId && b.milikObatId !== b.obatId);
+      var lain = !!(b.milikObatId && b.milikObatId !== b.obatId);
       bungkus.classList.toggle("pnr-lintas", lain);
       penandaLintas.textContent = "";
       penandaLintas.hidden = !lain;
@@ -2430,6 +2438,8 @@
 
     var batchMap = {};
     var tanpaStok = null;
+    var tanpaLain = {};            // obatId anggota lain → saldo "Tanpa batch"-nya
+    var OPSI_TB_LAIN = "__tb__:";  // nilai opsi "Tanpa batch" milik anggota lain kelompok
 
     function sekelompok(x) {
       if (x.obatId === b.obatId) return true;
@@ -2439,11 +2449,12 @@
     function barisLain() {
       return state.baris.filter(function (x) { return x !== b && !x._hapus && sekelompok(x); });
     }
-    function dipakaiLain(kunci) { // kunci: batchId atau OPSI_TANPA_BATCH (tanpa batch dihitung per obat sendiri)
+    // kunci: batchId, atau OPSI_TANPA_BATCH (saldo "Tanpa batch" milik pemilik tertentu, default pemilik baris ini)
+    function dipakaiLain(kunci, pemilikTanpa) {
       var t = 0;
       barisLain().forEach(function (x) {
         if (x.tanpaBatch) {
-          if (kunci === OPSI_TANPA_BATCH && x.obatId === b.obatId) t += Number(x.jumlah) || 0;
+          if (kunci === OPSI_TANPA_BATCH && (x.milikObatId || x.obatId) === (pemilikTanpa || b.obatId)) t += Number(x.jumlah) || 0;
         } else if (x.batchId === kunci) t += Number(x.jumlah) || 0;
       });
       return t;
@@ -2457,7 +2468,11 @@
 
     // Sisa stok untuk pilihan baris ini (null = belum diketahui)
     function sisaIni() {
-      if (b.tanpaBatch) return tanpaStok === null ? null : tanpaStok - dipakaiLain(OPSI_TANPA_BATCH);
+      if (b.tanpaBatch) {
+        var pem = b.milikObatId || b.obatId;
+        var saldo = pem === b.obatId ? tanpaStok : (tanpaLain[pem] === undefined ? null : tanpaLain[pem]);
+        return saldo === null ? null : saldo - dipakaiLain(OPSI_TANPA_BATCH, pem);
+      }
       var bt = batchMap[b.batchId];
       if (!bt) return null;
       return (Number(bt.stok_sistem) || 0) - dipakaiLain(b.batchId);
@@ -2503,12 +2518,13 @@
     pilBatch.appendChild(el("option", { value: "" }, "— batch —"));
 
     function setPilihan() {
-      if (b.tanpaBatch) pilBatch.value = OPSI_TANPA_BATCH;
+      if (b.tanpaBatch) pilBatch.value = (b.milikObatId && b.milikObatId !== b.obatId) ? OPSI_TB_LAIN + b.milikObatId : OPSI_TANPA_BATCH;
       else if (b.batchId) pilBatch.value = b.batchId;
     }
 
     muatBatch().then(function (data) {
       tanpaStok = data.tanpa;
+      tanpaLain = data.tanpaLain || {};
       data.batch.forEach(function (bt) {
         var stok = bt.stok_sistem !== undefined && bt.stok_sistem !== null ? bt.stok_sistem : 0;
         pilBatch.appendChild(el("option", { value: bt.id }, labelBatchKel(bt) + " [stok " + stok + "]"));
@@ -2516,6 +2532,14 @@
       });
       pilBatch.appendChild(el("option", { value: OPSI_TANPA_BATCH },
         "Tanpa batch" + (data.tanpa !== null ? " [stok " + data.tanpa + "]" : "")));
+      // "Tanpa batch" milik anggota lain kelompok yang masih punya saldo
+      var daftarTbLain = anggotaKel.filter(function (o) { return o.id !== b.obatId && Number(tanpaLain[o.id]) > 0; });
+      daftarTbLain.forEach(function (o) {
+        var kat = o.expand && o.expand.kategori;
+        var tag = (kat && (kat.nama_singkat || kat.nama || kat.kode)) || o.kode || "";
+        pilBatch.appendChild(el("option", { value: OPSI_TB_LAIN + o.id },
+          "↪ Tanpa batch · " + (o.nama_utama || o.kode || "") + (tag ? " (" + tag + ")" : "") + " [stok " + tanpaLain[o.id] + "]"));
+      });
 
       // Auto-pilih untuk baris baru: obat tanpa pengelolaan batch → Tanpa batch;
       // selain itu batch FEFO pertama yang belum dipakai baris lain; kalau habis → Tanpa batch
@@ -2530,7 +2554,14 @@
           if (pilih) { b.batchId = pilih.id; b.batchNomor = labelBatch(pilih); b.milikObatId = pemilikBatch(pilih); }
           else b.tanpaBatch = true;
         }
-        if (b.tanpaBatch) { b.batchNomor = "Tanpa batch"; b.milikObatId = b.obatId; }
+        if (b.tanpaBatch) {
+          b.batchNomor = "Tanpa batch"; b.milikObatId = b.obatId;
+          // Kalau "Tanpa batch" obat ini kosong tapi anggota lain kelompok punya saldo tanpa batch, ambil dari sana
+          if (!(Number(data.tanpa) > 0) && obat.pakai_batch) {
+            var cadangan = anggotaKel.filter(function (o) { return o.id !== b.obatId && Number(data.tanpaLain && data.tanpaLain[o.id]) > 0; })[0];
+            if (cadangan) b.milikObatId = cadangan.id;
+          }
+        }
       }
       setPilihan();
       perbaruiPenanda();
@@ -2541,6 +2572,8 @@
       var v = pilBatch.value;
       if (v === OPSI_TANPA_BATCH) {
         b.tanpaBatch = true; b.batchId = null; b.batchNomor = "Tanpa batch"; b.milikObatId = b.obatId;
+      } else if (v.indexOf(OPSI_TB_LAIN) === 0) {
+        b.tanpaBatch = true; b.batchId = null; b.batchNomor = "Tanpa batch"; b.milikObatId = v.slice(OPSI_TB_LAIN.length);
       } else {
         b.tanpaBatch = false; b.batchId = v || null;
         var bt = batchMap[b.batchId];
@@ -2642,7 +2675,7 @@
         return;
       }
       var b = antrian.shift();
-      var idObatMutasi = b.batchId && b.milikObatId ? b.milikObatId : b.obatId; // FEFO lintas kelompok: obat pemilik batch
+      var idObatMutasi = b.milikObatId || b.obatId; // FEFO lintas kelompok: obat pemilik batch / saldo tanpa batch
       var obat = obatList.filter(function (o) { return o.id === idObatMutasi; })[0] || {};
       LPLPO.buat("mutasi", {
         obat: idObatMutasi,
