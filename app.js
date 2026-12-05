@@ -139,6 +139,7 @@
   function renderDashboard() {
     isi.textContent = "";
     isi.appendChild(judul("Dashboard", "Ringkasan data yang tersimpan di server."));
+    var ktDash = kotakStokTertunda(); if (ktDash) isi.appendChild(ktDash);
     var muat = el("p", { class: "status-koneksi" }, "Memuat data...");
     isi.appendChild(muat);
 
@@ -1773,20 +1774,139 @@
     return false;
   }
 
-  // Helper: update stok_sistem di daftar_obat dengan delta (+ masuk, - keluar)
-  function updateStokObat(obatId, delta) {
-    var s = LPLPO.sesi() || {};
-    var api = window.LPLPO_CONFIG.API;
-    return fetch(api + "/api/collections/daftar_obat/records/" + obatId, {
-      headers: { Authorization: s.token || "" }
-    }).then(function (r) { return r.json(); }).then(function (obat) {
-      var stokLama = obat.stok_sistem !== undefined && obat.stok_sistem !== null ? obat.stok_sistem : 0;
-      return fetch(api + "/api/collections/daftar_obat/records/" + obatId, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: s.token || "" },
-        body: JSON.stringify({ stok_sistem: stokLama + delta })
+  // ========== STOK LIVE: SATU HITUNGAN (Fase 0) ==========
+  // Rumus satu-satunya:
+  //   stok batch      = stok_awal + Σmasuk − Σkeluar (mutasi berbatch itu)
+  //   saldo tanpa batch = Σmasuk − Σkeluar (mutasi obat itu tanpa batch)
+  //   stok obat       = Σ stok batch + saldo tanpa batch
+  // Tidak ada lagi ±delta: setelah mutasi berubah, stok obat itu DIHITUNG ULANG dari mutasi
+  // (idempoten, aman dicoba ulang, tidak bisa melenceng karena dua admin menyimpan bersamaan).
+  var KUNCI_TERTUNDA = "lplpo_stok_tertunda";
+  function bacaTertunda() {
+    try { var a = JSON.parse(localStorage.getItem(KUNCI_TERTUNDA) || "[]"); return Object.prototype.toString.call(a) === "[object Array]" ? a : []; }
+    catch (e) { return []; }
+  }
+  function simpanTertunda(a) { try { localStorage.setItem(KUNCI_TERTUNDA, JSON.stringify(a)); } catch (e) {} }
+  function tandaiTertunda(id) { var a = bacaTertunda(); if (a.indexOf(id) < 0) { a.push(id); simpanTertunda(a); } }
+  function bersihTertunda(id) { simpanTertunda(bacaTertunda().filter(function (x) { return x !== id; })); }
+
+  // Murni (tanpa jaringan): dari daftar batch + daftar mutasi → stok per batch, per obat, dan saldo tanpa batch.
+  function hitungStokDari(batchList, mutasiList) {
+    var dBatch = {}, dTanpa = {};
+    mutasiList.forEach(function (m) {
+      var j = Number(m.jumlah) || 0;
+      var d = m.jenis === "masuk" ? j : -j;
+      if (m.batch) dBatch[m.batch] = (dBatch[m.batch] || 0) + d;
+      else if (m.obat) dTanpa[m.obat] = (dTanpa[m.obat] || 0) + d;
+    });
+    var stokBatch = {}, stokObat = {};
+    batchList.forEach(function (bt) {
+      var n = (Number(bt.stok_awal) || 0) + (dBatch[bt.id] || 0);
+      stokBatch[bt.id] = n;
+      if (bt.obat) stokObat[bt.obat] = (stokObat[bt.obat] || 0) + n;
+    });
+    Object.keys(dTanpa).forEach(function (o) { stokObat[o] = (stokObat[o] || 0) + dTanpa[o]; });
+    return { stokBatch: stokBatch, stokObat: stokObat, tanpaBatch: dTanpa };
+  }
+
+  // Hitung stok SATU obat dari server (hanya baca). sampaiTgl opsional untuk cutoff.
+  // Hasil: { batchList, stokBatch:{id:n}, tanpaBatch:n, total:n }
+  function hitungStokObat(obatId, sampaiTgl) {
+    var fm = 'obat = "' + obatId + '"';
+    if (sampaiTgl) fm += ' && tanggal <= "' + sampaiTgl + '"';
+    return Promise.all([
+      fetchSemua("batch", { filter: 'obat = "' + obatId + '"', sort: "id" }),
+      fetchSemua("mutasi", { filter: fm, sort: "tanggal,id" })
+    ]).then(function (h) {
+      var hit = hitungStokDari(h[0], h[1]);
+      return {
+        batchList: h[0],
+        stokBatch: hit.stokBatch,
+        tanpaBatch: hit.tanpaBatch[obatId] || 0,
+        total: hit.stokObat[obatId] || 0
+      };
+    });
+  }
+
+  // Sinkronkan stok live SATU obat (batch.stok_sistem tiap batch + daftar_obat.stok_sistem).
+  // Hanya menulis yang berbeda. Gagal → obat ditandai "tertunda" (muncul tombol di Dashboard/Stok).
+  function sinkronkanStokObat(obatId, lapor) {
+    lapor = lapor || function () {};
+    lapor("Mengambil data...");
+    return Promise.all([
+      hitungStokObat(obatId),
+      LPLPO.daftar("daftar_obat", { filter: 'id = "' + obatId + '"', perPage: 1 })
+    ]).then(function (h) {
+      var hit = h[0];
+      var obat = (h[1].items && h[1].items[0]) || {};
+      var antrian = hit.batchList.map(function (bt) {
+        return function () {
+          var baru = hit.stokBatch[bt.id];
+          if (Math.abs(baru - (Number(bt.stok_sistem) || 0)) < 0.001) return Promise.resolve();
+          return LPLPO.ubah("batch", bt.id, { stok_sistem: baru });
+        };
+      });
+      lapor("Memperbarui " + hit.batchList.length + " batch...");
+      return antrianSeri(antrian).then(function () {
+        lapor("Memperbarui stok obat...");
+        if (Math.abs(hit.total - (Number(obat.stok_sistem) || 0)) < 0.001) return null;
+        return LPLPO.ubah("daftar_obat", obatId, { stok_sistem: hit.total });
+      });
+    }).then(function () {
+      bersihTertunda(obatId);
+      lapor("Selesai.");
+    }, function (err) {
+      tandaiTertunda(obatId);
+      throw err;
+    });
+  }
+
+  // Sinkron banyak obat (unik), 4 sekaligus. Tidak pernah reject: hasil { gagal: [obatId...] }.
+  function sinkronkanBanyak(ids, progres) {
+    var unik = ids.filter(function (id, i) { return id && ids.indexOf(id) === i; });
+    var gagal = [], selesai = 0, idx = 0;
+    return new Promise(function (resolve) {
+      if (!unik.length) { resolve({ gagal: gagal }); return; }
+      function jalan() {
+        if (idx >= unik.length) return;
+        var id = unik[idx++];
+        sinkronkanStokObat(id).then(null, function () { gagal.push(id); }).then(function () {
+          selesai++;
+          if (progres) progres(selesai, unik.length);
+          if (selesai === unik.length) resolve({ gagal: gagal });
+          else jalan();
+        });
+      }
+      for (var i = 0; i < Math.min(4, unik.length); i++) jalan();
+    });
+  }
+
+  // Dipakai setelah edit/hapus/pindah mutasi di layar: sinkron satu obat; kalau gagal beri tahu
+  // (mutasi sudah tersimpan, jadi pesannya bukan "gagal menyimpan").
+  function sinkronAtauPeringatan(obatId) {
+    if (!obatId) return Promise.resolve();
+    return sinkronkanStokObat(obatId).then(null, function () {
+      window.alert("Perubahan tersimpan, tetapi stok obat ini belum berhasil diperbarui. Tekan \"Sinkronkan\" di tombol peringatan pada Dashboard atau menu Stok.");
+    });
+  }
+
+  // Kotak peringatan: ada obat yang stoknya belum tersinkron (dari simpan yang gagal di perangkat ini).
+  function kotakStokTertunda() {
+    var daftar = bacaTertunda();
+    if (!daftar.length) return null;
+    var kotak = el("div", { class: "panel", style: "border-left:4px solid #d9822b" });
+    var teks = el("p", { style: "margin:0 0 8px" }, daftar.length + " obat stoknya belum diperbarui setelah simpan yang gagal.");
+    var tombol = el("button", { type: "button", class: "btn btn-hijau" }, "⟳ Sinkronkan " + daftar.length + " obat");
+    tombol.addEventListener("click", function () {
+      tombol.disabled = true;
+      sinkronkanBanyak(bacaTertunda(), function (n, t) { tombol.textContent = "Menyinkronkan " + n + "/" + t + "..."; }).then(function (r) {
+        if (!r.gagal.length) { kotak.parentNode && kotak.parentNode.removeChild(kotak); return; }
+        teks.textContent = r.gagal.length + " obat masih gagal. Periksa koneksi lalu coba lagi.";
+        tombol.disabled = false; tombol.textContent = "⟳ Coba lagi";
       });
     });
+    kotak.appendChild(teks); kotak.appendChild(tombol);
+    return kotak;
   }
 
   // ---------- Review sebelum simpan (penerimaan) ----------
@@ -1954,8 +2074,21 @@
       // supaya klik ulang setelah gagal di tengah jalan tidak membuat mutasi duplikat.
       var antrian = valid.filter(function (b) { return !b._tersimpan; });
       var hasil = state._hasil = state._hasil || [];
+      var obatTerkena = state._obatTerkena = state._obatTerkena || [];
+      var sudahSinkron = false;
 
       function prosesBerikutnya() {
+        if (!antrian.length && !sudahSinkron) {
+          // Semua mutasi tersimpan → hitung ulang stok SEKALI per obat (4 sekaligus)
+          sudahSinkron = true;
+          tombol.textContent = "Memperbarui stok...";
+          sinkronkanBanyak(obatTerkena, function (n, t) { tombol.textContent = "Memperbarui stok " + n + "/" + t + "..."; }).then(function (r) {
+            state._gagalSinkron = r.gagal.length;
+            if (!r.gagal.length) state._obatTerkena = [];
+            prosesBerikutnya();
+          });
+          return;
+        }
         if (!antrian.length) {
           // Update aktif di obatList lokal agar tampilan label ikut update
           unikNonaktif.forEach(function (id) {
@@ -1969,7 +2102,6 @@
         var obat = obatList.filter(function (o) { return o.id === b.obatId; })[0] || {};
 
         function buatMutasi(batchId) {
-          var delta = jenis === "masuk" ? Number(b.jumlah) : -Number(b.jumlah);
           return LPLPO.buat("mutasi", {
             obat: b.obatId,
             batch: batchId || undefined,
@@ -1981,41 +2113,15 @@
             catatan: ""
           }).then(function () {
             b._tersimpan = true; // mutasi sudah masuk; jangan disimpan lagi bila ada retry
-            // Update stok_sistem di batch, lalu di daftar_obat
-            var pStok;
-            if (batchId) {
-              pStok = ambilBatch(batchId).then(function (bt) {
-                var stokBaru = (bt.stok_sistem !== undefined && bt.stok_sistem !== null ? bt.stok_sistem : (bt.stok_awal || 0)) + delta;
-                return LPLPO.ubah("batch", batchId, { stok_sistem: stokBaru });
-              }).then(function () {
-                return updateStokObat(b.obatId, delta);
-              });
-            } else {
-              pStok = updateStokObat(b.obatId, delta);
-            }
-            pStok.then(function () {
-              hasil.push({ obat: obat, jumlah: Number(b.jumlah) });
-              tombol.textContent = "Menyimpan... (" + hasil.length + "/" + valid.length + ")";
-              prosesBerikutnya();
-            }, function () {
-              // Stok gagal update tapi mutasi sudah tersimpan — catat tetap lanjut
-              hasil.push({ obat: obat, jumlah: Number(b.jumlah) });
-              tombol.textContent = "Menyimpan... (" + hasil.length + "/" + valid.length + ")";
-              prosesBerikutnya();
-            });
+            obatTerkena.push(b.obatId); // stok dihitung ulang setelah semua mutasi tersimpan
+            hasil.push({ obat: obat, jumlah: Number(b.jumlah) });
+            tombol.textContent = "Menyimpan... (" + hasil.length + "/" + valid.length + ")";
+            prosesBerikutnya();
           }, function (err) {
             pesan.textContent = "Gagal menyimpan " + (obat.nama_utama || "") + ": " + (err && err.pesan || "error");
             pesan.className = "pesan galat"; pesan.hidden = false;
             tombol.disabled = false; tombol.textContent = "Konfirmasi & Simpan";
           });
-        }
-
-        function ambilBatch(batchId) {
-          if (typeof LPLPO.ambil === "function") return LPLPO.ambil("batch", batchId);
-          var s = LPLPO.sesi() || {};
-          return fetch(window.LPLPO_CONFIG.API + "/api/collections/batch/records/" + batchId, {
-            headers: { Authorization: s.token || "" }
-          }).then(function (r) { return r.json(); });
         }
 
         if (b._batchBaru) {
@@ -2065,6 +2171,9 @@
   function tampilRingkasan(area, hasilList, obatList, state) {
     area.textContent = "";
     area.appendChild(judul("Penerimaan tersimpan", "Berikut obat yang berhasil dicatat."));
+    if (state && state._gagalSinkron) {
+      area.appendChild(el("p", { class: "pesan galat" }, state._gagalSinkron + " obat stoknya belum berhasil diperbarui. Mutasi sudah tersimpan. Tekan \"Sinkronkan\" di Dashboard atau menu Stok."));
+    }
 
     // Urutkan berdasarkan kategori.urutan lalu obat.posisi
     hasilList.sort(function (a, b) {
@@ -2651,8 +2760,21 @@
     // Guard retry: baris yang mutasinya sudah tersimpan (_tersimpan) tidak disimpan ulang
     var antrian = state.baris.filter(function (b) { return !b._tersimpan; });
     var hasilList = state._hasil = state._hasil || [];
+    var obatTerkena = state._obatTerkena = state._obatTerkena || [];
+    var sudahSinkron = false;
 
     function prosesBerikutnya() {
+      if (!antrian.length && !sudahSinkron) {
+        // Semua mutasi tersimpan → hitung ulang stok SEKALI per obat pemilik batch (4 sekaligus)
+        sudahSinkron = true;
+        tombol.textContent = "Memperbarui stok...";
+        sinkronkanBanyak(obatTerkena, function (n, t) { tombol.textContent = "Memperbarui stok " + n + "/" + t + "..."; }).then(function (r) {
+          state._gagalSinkron = r.gagal.length;
+          if (!r.gagal.length) state._obatTerkena = [];
+          prosesBerikutnya();
+        });
+        return;
+      }
       if (!antrian.length) {
         var updateList = state.baris.filter(function (b) { return b.permintaanId; });
         if (!updateList.length) {
@@ -2692,36 +2814,10 @@
         catatan: ""
       }).then(function () {
         b._tersimpan = true; // mutasi sudah masuk; jangan disimpan lagi bila ada retry
-        // Update stok_sistem di batch, lalu di daftar_obat
-        var ambilBatchKeluar = typeof LPLPO.ambil === "function"
-          ? function (id) { return LPLPO.ambil("batch", id); }
-          : function (id) {
-              var s = LPLPO.sesi() || {};
-              return fetch(window.LPLPO_CONFIG.API + "/api/collections/batch/records/" + id, {
-                headers: { Authorization: s.token || "" }
-              }).then(function (r) { return r.json(); });
-            };
-        var pStokKeluar;
-        if (b.batchId) {
-          pStokKeluar = ambilBatchKeluar(b.batchId).then(function (bt) {
-            var stokBaru = (bt.stok_sistem !== undefined && bt.stok_sistem !== null ? bt.stok_sistem : (bt.stok_awal || 0)) - Number(b.jumlah);
-            return LPLPO.ubah("batch", b.batchId, { stok_sistem: stokBaru });
-          }).then(function () {
-            return updateStokObat(idObatMutasi, -Number(b.jumlah));
-          });
-        } else {
-          pStokKeluar = updateStokObat(idObatMutasi, -Number(b.jumlah));
-        }
-        pStokKeluar.then(function () {
-          hasilList.push({ obat: obat, jumlah: Number(b.jumlah), diminta: idObatMutasi !== b.obatId ? (obatList.filter(function (o) { return o.id === b.obatId; })[0] || null) : null });
-          tombol.textContent = "Menyimpan... (" + hasilList.length + "/" + state.baris.length + ")";
-          prosesBerikutnya();
-        }, function () {
-          // Stok gagal tapi mutasi tersimpan — lanjut
-          hasilList.push({ obat: obat, jumlah: Number(b.jumlah), diminta: idObatMutasi !== b.obatId ? (obatList.filter(function (o) { return o.id === b.obatId; })[0] || null) : null });
-          tombol.textContent = "Menyimpan... (" + hasilList.length + "/" + state.baris.length + ")";
-          prosesBerikutnya();
-        });
+        obatTerkena.push(idObatMutasi); // stok dihitung ulang setelah semua mutasi tersimpan
+        hasilList.push({ obat: obat, jumlah: Number(b.jumlah), diminta: idObatMutasi !== b.obatId ? (obatList.filter(function (o) { return o.id === b.obatId; })[0] || null) : null });
+        tombol.textContent = "Menyimpan... (" + hasilList.length + "/" + state.baris.length + ")";
+        prosesBerikutnya();
       }, function (err) {
         pesan.textContent = "Gagal menyimpan " + (obat.nama_utama || "") + ": " + (err && err.pesan || "error");
         pesan.className = "pesan galat"; pesan.hidden = false;
@@ -2734,6 +2830,9 @@
   function tampilRingkasanKeluar(area, hasilList, obatList, state) {
     area.textContent = "";
     area.appendChild(judul("Pengeluaran tersimpan", "Berikut obat yang berhasil dicatat."));
+    if (state && state._gagalSinkron) {
+      area.appendChild(el("p", { class: "pesan galat" }, state._gagalSinkron + " obat stoknya belum berhasil diperbarui. Mutasi sudah tersimpan. Tekan \"Sinkronkan\" di Dashboard atau menu Stok."));
+    }
 
     hasilList.sort(function (a, b) {
       var katA = (a.obat.expand && a.obat.expand.kategori) || {};
@@ -4713,7 +4812,7 @@
           });
           selBatch.addEventListener("change", function () {
             indBatch.className = "so-ind so-ind-loading";
-            LPLPO.ubah("mutasi", tx.id, { batch: selBatch.value || null }).then(function () {
+            LPLPO.ubah("mutasi", tx.id, { batch: selBatch.value || null }).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
               tx.batch = selBatch.value;
               var bt = batchObat.filter(function (x) { return x.id === selBatch.value; })[0];
               spanBatch.textContent = bt ? (bt.nomor_batch || "tanpa nomor") + (bt.expired_date ? " (ED " + formatED(bt.expired_date) + ")" : "") : "Tanpa batch";
@@ -4740,7 +4839,7 @@
               if (!v || v < 1) { spanJ.hidden = false; inpJ.hidden = true; return; }
               if (v === jumlah) { spanJ.hidden = false; inpJ.hidden = true; return; }
               indJ.className = "so-ind so-ind-loading";
-              LPLPO.ubah("mutasi", tx.id, { jumlah: v }).then(function () {
+              LPLPO.ubah("mutasi", tx.id, { jumlah: v }).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
                 tx.jumlah = v; jumlah = v; spanJ.textContent = formatAngka(v);
                 spanJ.hidden = false; inpJ.hidden = true; indJ.className = "so-ind so-ind-ok";
                 gambarTabel();
@@ -4773,7 +4872,7 @@
             var label = formatTglPendek(tx.tanggal) + " · " + (tx.jenis === "masuk" ? "Masuk" : "Keluar") + " " + jumlah + " · " + unitNama;
             if (!window.confirm("Hapus mutasi ini?\n" + label + "\n\nTidak bisa dibatalkan.")) return;
             tombolH.disabled = true;
-            hapusRecord("mutasi", tx.id).then(function () {
+            hapusRecord("mutasi", tx.id).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
               semuaTx.splice(semuaTx.indexOf(tx), 1);
               gambarTabel();
               pesanTxGlobal.textContent = "Mutasi dihapus. Klik \"Sinkronkan stok cutoff\" supaya stok cutoff obat ini terbarui.";
@@ -4869,7 +4968,7 @@
         });
         return Promise.all(patchAll);
       }).then(function () {
-        return hapusRecord("batch", asalId);
+        return hapusRecord("batch", asalId).then(function () { return sinkronAtauPeringatan(obatId); });
       }).then(function () {
         modal.tutup();
         onSelesai();
@@ -4958,6 +5057,8 @@
         tanggal: tanggal,
         status: "confirmed",
         catatan: "Koreksi stockopname"
+      }).then(function () {
+        return sinkronAtauPeringatan(obat.id);
       }).then(function () {
         modal.tutup();
         onSelesai("Mutasi baru ditambahkan (" + (jenis === "masuk" ? "masuk" : "keluar") + " " + jumlah + ").");
@@ -5062,6 +5163,8 @@
           catatan: (tx.catatan ? tx.catatan + " " : "") + "[pisah batch]"
         });
       }).then(function () {
+        return sinkronAtauPeringatan(tx.obat);
+      }).then(function () {
         modal.tutup();
         onSelesai();
       }, function (err) {
@@ -5157,6 +5260,8 @@
         status: "confirmed",
         catatan: "Koreksi stockopname"
       }).then(function () {
+        return sinkronAtauPeringatan(obat.id);
+      }).then(function () {
         onSelesai("Mutasi baru ditambahkan (" + (jenis === "masuk" ? "masuk" : "keluar") + " " + jumlah + ").");
       }, function (err) {
         pesanTambah.textContent = (err && (err.pesan || err.message)) || "Gagal menyimpan.";
@@ -5189,6 +5294,7 @@
     var obatId = (bagian[0] === "obat" && bagian[1]) ? bagian[1].split("?")[0] : "";
     isi.textContent = "";
     isi.appendChild(judul("Stok", "Stok per obat dan per batch, serta kartu stok."));
+    var ktStok = kotakStokTertunda(); if (ktStok) isi.appendChild(ktStok);
     isi.appendChild(tabStok(tab));
     var area = el("div", { class: "batas-dalam" });
     isi.appendChild(area);
@@ -5273,6 +5379,7 @@
     area.appendChild(el("div", { class: "so-recalc-semua-wrap" }, [tombolSinkron, statusSinkron]));
     area.appendChild(el("p", { class: "pudar", style: "margin:4px 0 12px;font-size:13px" },
       "Sinkronkan menghitung ulang stok live semua batch dan obat dari seluruh mutasi. Pakai jika angka tampak tidak cocok."));
+    area.appendChild(panelPeriksaStok());
 
     var konten = el("div", {});
     area.appendChild(konten);
@@ -5496,42 +5603,6 @@
     }, function (err) {
       tanganiGalat(err, function () { area.textContent = ""; renderKartuObat(area, obatIdAwal); }, area);
     });
-  }
-
-  // Sinkronkan stok live SATU obat: batch.stok_sistem tiap batch + daftar_obat.stok_sistem.
-  // Rumus sama dengan jalankanRecalcGlobal (stok_awal + Σ mutasi; mutasi tanpa batch dihitung ke obat).
-  function sinkronkanStokObat(obatId, lapor) {
-    lapor("Mengambil data...");
-    return Promise.all([
-      fetchSemua("batch", { filter: 'obat = "' + obatId + '"', sort: "id" }),
-      fetchSemua("mutasi", { filter: 'obat = "' + obatId + '"', sort: "tanggal" }),
-      LPLPO.daftar("daftar_obat", { filter: 'id = "' + obatId + '"', perPage: 1 })
-    ]).then(function (h) {
-      var batchList = h[0], semuaMutasi = h[1];
-      var obat = (h[2].items && h[2].items[0]) || {};
-      var deltaBatch = {}, deltaTanpa = 0;
-      semuaMutasi.forEach(function (m) {
-        var j = Number(m.jumlah) || 0;
-        var d = m.jenis === "masuk" ? j : -j;
-        if (m.batch) deltaBatch[m.batch] = (deltaBatch[m.batch] || 0) + d;
-        else deltaTanpa += d;
-      });
-      var totalObat = deltaTanpa;
-      var antrian = batchList.map(function (bt) {
-        return function () {
-          var baru = (Number(bt.stok_awal) || 0) + (deltaBatch[bt.id] || 0);
-          totalObat += baru;
-          if (Math.abs(baru - (Number(bt.stok_sistem) || 0)) < 0.001) return Promise.resolve();
-          return LPLPO.ubah("batch", bt.id, { stok_sistem: baru });
-        };
-      });
-      lapor("Memperbarui " + batchList.length + " batch...");
-      return antrianSeri(antrian).then(function () {
-        lapor("Memperbarui stok obat...");
-        if (Math.abs(totalObat - (Number(obat.stok_sistem) || 0)) < 0.001) return null;
-        return LPLPO.ubah("daftar_obat", obatId, { stok_sistem: totalObat });
-      });
-    }).then(function () { lapor("Selesai."); });
   }
 
   function muatKartuStok(obat, areaHasil) {
@@ -5968,30 +6039,13 @@
           return;
         }
         tombolSimpan.disabled = true; tombolSimpan.textContent = "Menyimpan...";
-        var jumlahLama = m.jumlah || 0;
-        var selisih = jumlahBaru - jumlahLama; // selisih jumlah (bisa negatif)
         LPLPO.ubah("mutasi", m.id, {
           tanggal: tglBaru,
           jumlah: jumlahBaru,
           keterangan: inpKet.value.trim()
         }).then(function () {
-          // Update stok_sistem batch dan obat berdasarkan selisih
-          var obatId = m.obat || (obatE && obatE.id);
-          var batchId = m.batch || (batchE && batchE.id);
-          var deltaObat = m.jenis === "masuk" ? selisih : -selisih;
-          var pBatch = batchId ? (function () {
-            var s = LPLPO.sesi() || {};
-            return fetch(window.LPLPO_CONFIG.API + "/api/collections/batch/records/" + batchId, {
-              headers: { Authorization: s.token || "" }
-            }).then(function (r) { return r.json(); }).then(function (bt) {
-              var stokLama = bt.stok_sistem !== undefined && bt.stok_sistem !== null ? bt.stok_sistem : (bt.stok_awal || 0);
-              var deltaBatch = m.jenis === "masuk" ? selisih : -selisih;
-              return LPLPO.ubah("batch", batchId, { stok_sistem: stokLama + deltaBatch });
-            });
-          })() : Promise.resolve();
-          return pBatch.then(function () {
-            return obatId ? updateStokObat(obatId, deltaObat) : Promise.resolve();
-          });
+          // Stok dihitung ulang dari mutasi (bukan ±selisih)
+          return sinkronAtauPeringatan(m.obat || (obatE && obatE.id));
         }).then(function () {
           tutup();
           onSelesai();
@@ -6028,21 +6082,8 @@
           var batchId = m.batch || (batchE && batchE.id);
           var jumlahM = m.jumlah || 0;
           LPLPO.hapus("mutasi", m.id).then(function () {
-            // Reverse stok: masuk yang dihapus → kurangi, keluar yang dihapus → tambahkan
-            var deltaObat = m.jenis === "masuk" ? -jumlahM : jumlahM;
-            var pBatch = batchId ? (function () {
-              var s = LPLPO.sesi() || {};
-              return fetch(window.LPLPO_CONFIG.API + "/api/collections/batch/records/" + batchId, {
-                headers: { Authorization: s.token || "" }
-              }).then(function (r) { return r.json(); }).then(function (bt) {
-                var stokLama = bt.stok_sistem !== undefined && bt.stok_sistem !== null ? bt.stok_sistem : (bt.stok_awal || 0);
-                var deltaBatch = m.jenis === "masuk" ? -jumlahM : jumlahM;
-                return LPLPO.ubah("batch", batchId, { stok_sistem: stokLama + deltaBatch });
-              });
-            })() : Promise.resolve();
-            return pBatch.then(function () {
-              return obatId ? updateStokObat(obatId, deltaObat) : Promise.resolve();
-            });
+            // Stok dihitung ulang dari mutasi yang tersisa
+            return sinkronAtauPeringatan(obatId);
           }).then(muat, function () { btnHapus.disabled = false; alert("Gagal menghapus."); });
         });
 
@@ -6481,81 +6522,107 @@
     return ambilHal(1);
   }
 
-  // Recalc global: update batch.stok_sistem (live) + daftar_obat.stok_sistem dari semua mutasi
+  // Periksa stok SEMUA obat (hanya baca): bandingkan stok_sistem tersimpan dengan hitungan dari mutasi.
+  // Hasil: { batchBeda:[{bt, baru}], obatBeda:[{ob, baru}], negatif:[{ob, baru}] }
+  function periksaStokSemua(tulis) {
+    tulis("Mengambil semua batch, mutasi, dan obat...");
+    return Promise.all([
+      fetchSemua("batch", { sort: "id" }),
+      fetchSemua("mutasi", { sort: "tanggal" }),
+      fetchSemua("daftar_obat", { sort: "id" })
+    ]).then(function (h) {
+      tulis("Diterima: " + h[0].length + " batch, " + h[1].length + " mutasi, " + h[2].length + " obat. Menghitung...");
+      var hit = hitungStokDari(h[0], h[1]);
+      var batchBeda = [], obatBeda = [], negatif = [];
+      h[0].forEach(function (bt) {
+        var baru = hit.stokBatch[bt.id];
+        if (Math.abs(baru - (Number(bt.stok_sistem) || 0)) >= 0.001) batchBeda.push({ bt: bt, baru: baru });
+      });
+      h[2].forEach(function (ob) {
+        var baru = hit.stokObat[ob.id] || 0;
+        if (Math.abs(baru - (Number(ob.stok_sistem) || 0)) >= 0.001) obatBeda.push({ ob: ob, baru: baru });
+        if (baru < 0) negatif.push({ ob: ob, baru: baru });
+      });
+      return { batchBeda: batchBeda, obatBeda: obatBeda, negatif: negatif };
+    });
+  }
+
+  // Tulis hasil periksa (hanya yang berbeda).
+  function perbaikiStokSemua(hasil, tulis) {
+    var n = 0, total = hasil.batchBeda.length + hasil.obatBeda.length;
+    var antrian = [];
+    hasil.batchBeda.forEach(function (x) {
+      antrian.push(function () { n++; tulis("Memperbaiki " + n + "/" + total + "..."); return LPLPO.ubah("batch", x.bt.id, { stok_sistem: x.baru }); });
+    });
+    hasil.obatBeda.forEach(function (x) {
+      antrian.push(function () { n++; tulis("Memperbaiki " + n + "/" + total + "..."); return LPLPO.ubah("daftar_obat", x.ob.id, { stok_sistem: x.baru }); });
+    });
+    return antrianSeri(antrian);
+  }
+
+  // Sinkronkan semua: periksa, lalu perbaiki yang berbeda (rumus sama dengan hitungStokDari).
   // TIDAK mempengaruhi stockopname_item.stok_cutoff
   function jalankanRecalcGlobal(statusEl, selesai) {
     function tulis(t) { statusEl.textContent = t; }
-
-    tulis("Mengambil semua mutasi...");
-    Promise.all([
-      fetchSemua("batch", { sort: "id" }),
-      fetchSemua("mutasi", { sort: "tanggal" })
-    ]).then(function (hasil) {
-      var semuaBatch  = hasil[0];
-      var semuaMutasi = hasil[1];
-      tulis("Diterima: " + semuaBatch.length + " batch, " + semuaMutasi.length + " mutasi. Menghitung...");
-
-      // Delta per batch dan per obat (mutasi tanpa batch)
-      var deltaPerBatch = {};  // batchId → delta
-      var deltaPerObat  = {};  // obatId  → delta (mutasi tanpa batch)
-
-      semuaMutasi.forEach(function (m) {
-        var j = Number(m.jumlah) || 0;
-        var delta = m.jenis === "masuk" ? j : -j;
-        if (m.batch) {
-          deltaPerBatch[m.batch] = (deltaPerBatch[m.batch] || 0) + delta;
-        } else if (m.obat) {
-          deltaPerObat[m.obat] = (deltaPerObat[m.obat] || 0) + delta;
-        }
-      });
-
-      // Update batch.stok_sistem (nilai live) + akumulasi stok per obat
-      var stokObat = {}; // obatId → total dari semua batch
-      var n = 0;
-
-      var antrianBatch = semuaBatch.map(function (bt) {
-        return function () {
-          var stokBaru = (Number(bt.stok_awal) || 0) + (deltaPerBatch[bt.id] || 0);
-          var obatId = bt.obat || bt.daftar_obat;
-          if (obatId) stokObat[obatId] = (stokObat[obatId] || 0) + stokBaru;
-          n++;
-          if (n % 10 === 0) tulis("Batch: " + n + "/" + semuaBatch.length + "...");
-          if (Math.abs(stokBaru - (Number(bt.stok_sistem) || 0)) < 0.001) return Promise.resolve();
-          return LPLPO.ubah("batch", bt.id, { stok_sistem: stokBaru });
-        };
-      });
-
-      tulis("Mengupdate " + semuaBatch.length + " batch...");
-      return antrianSeri(antrianBatch).then(function () {
-        // Tambahkan delta mutasi tanpa batch
-        Object.keys(deltaPerObat).forEach(function (obatId) {
-          stokObat[obatId] = (stokObat[obatId] || 0) + deltaPerObat[obatId];
-        });
-        return stokObat;
-      });
-    }).then(function (stokObat) {
-      tulis("Mengambil daftar obat...");
-      return fetchSemua("daftar_obat", { sort: "id" }).then(function (obatList) {
-        var m = 0;
-        var antrianObat = obatList.map(function (ob) {
-          return function () {
-            var stokBaru = stokObat[ob.id] || 0;
-            m++;
-            if (m % 20 === 0) tulis("Obat: " + m + "/" + obatList.length + "...");
-            if (Math.abs(stokBaru - (Number(ob.stok_sistem) || 0)) < 0.001) return Promise.resolve();
-            return LPLPO.ubah("daftar_obat", ob.id, { stok_sistem: stokBaru });
-          };
-        });
-        tulis("Mengupdate " + obatList.length + " obat...");
-        return antrianSeri(antrianObat);
-      });
+    periksaStokSemua(tulis).then(function (hasil) {
+      if (!hasil.batchBeda.length && !hasil.obatBeda.length) return null;
+      return perbaikiStokSemua(hasil, tulis);
     }).then(function () {
-      tulis("Selesai. Stok live semua batch dan obat sudah diperbarui.");
+      simpanTertunda([]);
+      tulis("Selesai. Stok live semua batch dan obat sudah sesuai mutasi.");
       selesai();
     }, function (err) {
       tulis("Error: " + (err.pesan || err.message || JSON.stringify(err)));
       selesai();
     });
+  }
+
+  // Tombol + hasil "Periksa stok" (hanya baca, ada tombol perbaiki)
+  function panelPeriksaStok() {
+    var kotak = el("div", { class: "so-recalc-semua-wrap", style: "flex-wrap:wrap" });
+    var tombol = el("button", { type: "button", class: "btn btn-garis" }, "🔍 Periksa stok");
+    var status = el("span", { class: "so-recalc-prog" }, "");
+    var hasilEl = el("div", { style: "margin:8px 0 12px; width:100%" });
+    kotak.appendChild(tombol); kotak.appendChild(status);
+    var luar = el("div", {}, [kotak, hasilEl]);
+    tombol.addEventListener("click", function () {
+      tombol.disabled = true; hasilEl.textContent = "";
+      periksaStokSemua(function (t) { status.textContent = t; }).then(function (h) {
+        tombol.disabled = false;
+        var tdkCocok = h.batchBeda.length + h.obatBeda.length;
+        status.textContent = tdkCocok ? "Ada yang tidak cocok." : "Semua cocok dengan mutasi.";
+        if (tdkCocok) {
+          hasilEl.appendChild(el("p", { style: "margin:0 0 6px" }, h.batchBeda.length + " batch dan " + h.obatBeda.length + " obat tidak cocok dengan hitungan dari mutasi."));
+          var ul = el("ul", { style: "margin:0 0 8px 18px; font-size:13px" });
+          h.obatBeda.slice(0, 30).forEach(function (x) {
+            ul.appendChild(el("li", {}, (x.ob.kode || "") + " " + (x.ob.nama_utama || "") + ": tersimpan " + (Number(x.ob.stok_sistem) || 0) + ", seharusnya " + x.baru));
+          });
+          if (h.obatBeda.length > 30) ul.appendChild(el("li", {}, "... dan " + (h.obatBeda.length - 30) + " obat lain"));
+          if (!h.obatBeda.length) ul.appendChild(el("li", {}, "Hanya stok batch yang berbeda (stok obat sudah benar)."));
+          hasilEl.appendChild(ul);
+          var tb = el("button", { type: "button", class: "btn btn-hijau" }, "Perbaiki yang tidak cocok");
+          tb.addEventListener("click", function () {
+            tb.disabled = true;
+            perbaikiStokSemua(h, function (t) { status.textContent = t; }).then(function () {
+              simpanTertunda([]);
+              status.textContent = "Selesai diperbaiki."; hasilEl.textContent = "";
+            }, function (err) {
+              status.textContent = "Gagal: " + ((err && (err.pesan || err.message)) || "kesalahan");
+              tb.disabled = false;
+            });
+          });
+          hasilEl.appendChild(tb);
+        }
+        if (h.negatif.length) {
+          hasilEl.appendChild(el("p", { class: "pudar", style: "margin:8px 0 0; font-size:13px" },
+            h.negatif.length + " obat bersaldo negatif: " + h.negatif.slice(0, 8).map(function (x) { return (x.ob.kode || "") + " (" + x.baru + ")"; }).join(", ") + (h.negatif.length > 8 ? ", ..." : "") + "."));
+        }
+      }, function (err) {
+        tombol.disabled = false;
+        status.textContent = "Error: " + ((err && (err.pesan || err.message)) || "kesalahan");
+      });
+    });
+    return luar;
   }
 
   // Jalankan array fungsi () => Promise satu per satu
