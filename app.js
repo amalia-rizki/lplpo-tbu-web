@@ -295,7 +295,7 @@
   function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
     var overlay = el("div", { class: "modal-overlay", role: "dialog", "aria-modal": "true", "aria-label": judulModal });
     function tutup() { overlay.remove(); }
-    overlay.addEventListener("click", function (e) { if (e.target === overlay) tutup(); });
+    tutupBilaKlikLuar(overlay, tutup);
     var kotak = el("div", { class: "modal-kotak" });
     overlay.appendChild(kotak);
     var tombolX = el("button", { type: "button", class: "modal-tutup", "aria-label": "Tutup" }, "✕");
@@ -1178,13 +1178,26 @@
     });
   }
 
+  // Tutup modal hanya bila tekan DAN lepas klik sama-sama di area gelap luar kotak.
+  // (Memblok teks di dalam kotak lalu melepas mouse di luar kotak tidak boleh menutup modal.)
+  function tutupBilaKlikLuar(overlay, tutupFn) {
+    var mulaiDiLuar = false;
+    overlay.addEventListener("mousedown", function (e) { mulaiDiLuar = (e.target === overlay); });
+    overlay.addEventListener("touchstart", function (e) { mulaiDiLuar = (e.target === overlay); }, { passive: true });
+    overlay.addEventListener("click", function (e) {
+      var ok = mulaiDiLuar && e.target === overlay;
+      mulaiDiLuar = false;
+      if (ok) tutupFn();
+    });
+  }
+
   function buatModalObatBaru(obatList, onBerhasil) {
     var overlay = el("div", { class: "modal-overlay", role: "dialog", "aria-modal": "true", "aria-label": "Tambah obat baru" });
 
     function tutup() { overlay.remove(); }
 
     // Klik overlay untuk tutup
-    overlay.addEventListener("click", function (e) { if (e.target === overlay) tutup(); });
+    tutupBilaKlikLuar(overlay, tutup);
 
     var kotak = el("div", { class: "modal-kotak" });
     overlay.appendChild(kotak);
@@ -3741,7 +3754,7 @@
     document.body.appendChild(overlay);
 
     function tutup() { document.body.removeChild(overlay); }
-    overlay.addEventListener("click", function (e) { if (e.target === overlay) tutup(); });
+    tutupBilaKlikLuar(overlay, tutup);
 
     var judulModal = obatPreset
       ? "Tambah Batch · " + (obatPreset.nama_utama || obatPreset.id)
@@ -4916,9 +4929,7 @@
     kotak.appendChild(kepalaModal);
     overlay.appendChild(kotak);
     document.body.appendChild(overlay);
-    overlay.addEventListener("click", function (e) {
-      if (e.target === overlay) { overlay.remove(); if (onTutup) onTutup(); }
-    });
+    tutupBilaKlikLuar(overlay, function () { overlay.remove(); if (onTutup) onTutup(); });
     return { overlay: overlay, kotak: kotak, tutup: function () { overlay.remove(); } };
   }
 
@@ -5992,7 +6003,7 @@
     function buatModalEditMutasi(m, obatE, batchE, unitE, onSelesai) {
       var overlay = el("div", { class: "modal-overlay", role: "dialog", "aria-modal": "true", "aria-label": "Edit mutasi" });
       function tutup() { overlay.remove(); }
-      overlay.addEventListener("click", function (e) { if (e.target === overlay) tutup(); });
+      tutupBilaKlikLuar(overlay, tutup);
       overlay.addEventListener("keydown", function (e) { if (e.key === "Escape") tutup(); });
 
       var kotak = el("div", { class: "modal-kotak" });
