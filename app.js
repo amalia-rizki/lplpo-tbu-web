@@ -5172,6 +5172,49 @@
   }
 
   // Jadikan baris tabel bisa diklik (dan Enter) → buka kartu stok obat
+  // Popup ubah nomor batch dan ED satu batch (dari Stok). onSelesai(bt) dipanggil setelah tersimpan.
+  function bukaModalEditBatch(bt, namaObat, onSelesai) {
+    var modal = buatModal("Ubah batch");
+    var kotak = modal.kotak;
+    var pesan = el("p", { class: "pesan", hidden: true });
+    var inpNo = el("input", { type: "text", id: "eb-no", class: "mob-inp", style: "text-transform:uppercase", autocomplete: "off", placeholder: "Nomor batch (boleh kosong)" });
+    inpNo.value = bt.nomor_batch || "";
+    var inpED = el("input", { type: "month", id: "eb-ed", class: "mob-inp" });
+    inpED.value = bt.expired_date ? String(bt.expired_date).slice(0, 7) : "";
+    var simpan = el("button", { type: "button", class: "btn btn-utama" }, "Simpan");
+    kotak.appendChild(el("div", { class: "mob-form" }, [
+      el("p", { class: "pudar", style: "margin:0 0 8px" }, namaObat || ""),
+      pesan,
+      el("div", { class: "field" }, [el("label", { "for": "eb-no" }, "Nomor batch"), inpNo]),
+      el("div", { class: "field" }, [el("label", { "for": "eb-ed" }, "Kadaluwarsa (bulan dan tahun)"), inpED]),
+      el("p", { class: "pudar", style: "margin:0 0 8px;font-size:13px" }, "Kosongkan kadaluwarsa kalau memang tidak ada ED. Stok dan mutasi tidak berubah."),
+      el("div", { class: "mob-aksi" }, [simpan])
+    ]));
+    function galat(t) { pesan.textContent = t; pesan.className = "pesan galat"; pesan.hidden = false; simpan.disabled = false; simpan.textContent = "Simpan"; }
+    simpan.addEventListener("click", function () {
+      var no = inpNo.value.trim().toUpperCase();
+      var ed = inpED.value ? inpED.value + "-01" : "";
+      if (!no && !ed) { galat("Isi nomor batch atau ED."); return; }
+      simpan.disabled = true; simpan.textContent = "Menyimpan..."; pesan.hidden = true;
+      var obatId = bt.obat || bt.daftar_obat;
+      daftarSemua("batch", { perPage: 200, filter: 'obat = "' + obatId + '"' }).then(function (d) {
+        var kembar = d.items.filter(function (x) {
+          return x.id !== bt.id && String(x.nomor_batch || "").trim().toUpperCase() === no && kunciED(x.expired_date) === kunciED(ed);
+        })[0];
+        if (kembar) { galat("Sudah ada batch lain dengan nomor dan ED yang sama. Gabungkan lewat Gabung batch di Stockopname."); return; }
+        return LPLPO.ubah("batch", bt.id, { nomor_batch: no, expired_date: ed }).then(function () {
+          bt.nomor_batch = no; bt.expired_date = ed;
+          modal.tutup();
+          if (onSelesai) onSelesai(bt);
+        });
+      }).then(null, function (err) {
+        if (err && (err.status === 401 || err.status === 403)) { modal.tutup(); return keLogin(); }
+        galat("Gagal menyimpan: " + ((err && err.pesan) || "kesalahan tidak diketahui"));
+      });
+    });
+    setTimeout(function () { inpNo.focus(); }, 50);
+  }
+
   function barisBisaKlik(wadahTabel, daftar, ambilObatId) {
     var rows = wadahTabel.querySelectorAll("tbody tr");
     [].forEach.call(rows, function (tr, i) {
@@ -5352,6 +5395,15 @@
           { judul: "Stok", angka: true, isi: function (b) {
             var s = stokDari(b);
             return el("span", { class: s < 0 ? "ks-negatif" : "" }, formatAngka(s) + " " + (obatDari(b).satuan || ""));
+          } },
+          { judul: "Ubah", isi: function (b) {
+            var t = el("button", { type: "button", class: "btn btn-garis", "aria-label": "Ubah batch" }, "✏ Ubah");
+            t.addEventListener("click", function (e) {
+              e.stopPropagation();
+              bukaModalEditBatch(b, obatDari(b).nama_utama, function () { gambarTabel(); });
+            });
+            t.addEventListener("keydown", function (e) { e.stopPropagation(); });
+            return t;
           } }
         ];
         var tabel = buatTabel(kolom, tampil);
@@ -5530,7 +5582,14 @@
           return el("div", { class: "ks-batch-baris" }, [
             el("span", { class: "ks-batch-no" }, bt.nomor_batch || "(tanpa nomor)"),
             el("span", { class: "pudar ks-batch-ed" }, bt.expired_date ? formatED(bt.expired_date) : "tanpa ED"),
-            el("span", { class: "ks-batch-stok" + (stok < 0 ? " ks-negatif" : "") }, formatAngka(stok))
+            el("span", { class: "ks-batch-stok" + (stok < 0 ? " ks-negatif" : "") }, formatAngka(stok)),
+            (function () {
+              var t = el("button", { type: "button", class: "so-btn-edit-inline", title: "Ubah nomor batch / ED", "aria-label": "Ubah batch" }, "✏");
+              t.addEventListener("click", function () {
+                bukaModalEditBatch(bt, obat.nama_utama, function () { muatKartuStok(obat, areaHasil); });
+              });
+              return t;
+            })()
           ]);
         });
         if (tampilTanpa) {
