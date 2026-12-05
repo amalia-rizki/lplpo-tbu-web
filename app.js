@@ -2411,14 +2411,19 @@
     }
     function obatDariId(id) { return obatList.filter(function (o) { return o.id === id; })[0] || {}; }
     function pemilikBatch(bt) { return (bt && (bt.obat || bt.daftar_obat)) || b.obatId; }
+    // Nama kategori singkat obat (untuk penanda obat lain dalam kelompok)
+    function tagKategori(o) {
+      var kat = o && o.expand && o.expand.kategori;
+      return (kat && (kat.nama_singkat || kat.nama || kat.kode)) || "";
+    }
+    // Awalan pilihan dropdown untuk anggota lain: "↪ [kode · kategori singkat]"
+    function awalanLain(o) {
+      return "↪ [" + (o.kode || "") + (tagKategori(o) ? " · " + tagKategori(o) : "") + "] ";
+    }
     function labelBatchKel(bt) {
       var pem = pemilikBatch(bt);
-      if (!anggotaKel.length) return labelBatch(bt);
-      var o = obatDariId(pem);
-      var kat = o.expand && o.expand.kategori;
-      var tag = (kat && (kat.nama_singkat || kat.nama || kat.kode)) || o.kode || "";
-      if (pem === b.obatId) return labelBatch(bt);
-      return "↪ " + labelBatch(bt) + " · " + (o.nama_utama || o.kode || "") + (tag ? " (" + tag + ")" : "");
+      if (!anggotaKel.length || pem === b.obatId) return labelBatch(bt);
+      return awalanLain(obatDariId(pem)) + labelBatch(bt);
     }
     // Penanda jelas bila batch yang dipilih milik obat lain dalam kelompok
     var penandaLintas = el("div", { class: "pnr-penanda", hidden: true });
@@ -2430,9 +2435,10 @@
       penandaLintas.hidden = !lain;
       if (!lain) return;
       var o = obatDariId(b.milikObatId);
-      penandaLintas.appendChild(document.createTextNode("↪ Diambil dari obat lain: " + (o.nama_utama || o.kode || "") + " "));
-      penandaLintas.appendChild(lencanaKategori(o.expand && o.expand.kategori));
-      penandaLintas.appendChild(document.createTextNode(" (diminta: " + (obat.nama_utama || obat.kode || "") + "). Stok yang berkurang: " + (o.nama_utama || "obat ini") + "."));
+      penandaLintas.appendChild(document.createTextNode("↪ Diambil dari obat lain: " + (o.kode || "") + " " + (o.nama_utama || "") + " "));
+      var katLain = o.expand && o.expand.kategori;
+      if (katLain) penandaLintas.appendChild(el("span", { class: "kategori " + kelasWarnaKategori(katLain) }, katLain.nama_singkat || katLain.nama || katLain.kode || ""));
+      penandaLintas.appendChild(document.createTextNode(" · stok yang berkurang: " + (o.kode || "obat ini")));
     }
     b.milikObatId = b.milikObatId || b.obatId;
 
@@ -2535,10 +2541,8 @@
       // "Tanpa batch" milik anggota lain kelompok yang masih punya saldo
       var daftarTbLain = anggotaKel.filter(function (o) { return o.id !== b.obatId && Number(tanpaLain[o.id]) > 0; });
       daftarTbLain.forEach(function (o) {
-        var kat = o.expand && o.expand.kategori;
-        var tag = (kat && (kat.nama_singkat || kat.nama || kat.kode)) || o.kode || "";
         pilBatch.appendChild(el("option", { value: OPSI_TB_LAIN + o.id },
-          "↪ Tanpa batch · " + (o.nama_utama || o.kode || "") + (tag ? " (" + tag + ")" : "") + " [stok " + tanpaLain[o.id] + "]"));
+          awalanLain(o) + "Tanpa batch [stok " + tanpaLain[o.id] + "]"));
       });
 
       // Auto-pilih untuk baris baru: obat tanpa pengelolaan batch → Tanpa batch;
