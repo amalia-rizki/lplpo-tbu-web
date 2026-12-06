@@ -5562,7 +5562,7 @@
             return el("span", { class: s < 0 ? "ks-negatif" : "" }, formatAngka(s) + " " + (obatDari(b).satuan || ""));
           } },
           { judul: "Ubah", isi: function (b) {
-            var t = el("button", { type: "button", class: "btn btn-garis", "aria-label": "Ubah batch" }, "✏ Ubah");
+            var t = el("button", { type: "button", class: "ks-edit-kecil", title: "Ubah nomor batch / ED", "aria-label": "Ubah batch" }, "✎");
             t.addEventListener("click", function (e) {
               e.stopPropagation();
               bukaModalEditBatch(b, obatDari(b).nama_utama, function () { gambarTabel(); });
