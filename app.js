@@ -5671,7 +5671,7 @@
           masuk:        jenis === "masuk"  ? jumlah : null,
           keluar:       jenis === "keluar" ? jumlah : null,
           sisa:         r.total,
-          sisaPerBatch: r.sisaPerBatch,
+          sisaBatch:    r.sisaBatch,
           jenis:        jenis
         };
       });
@@ -5700,7 +5700,7 @@
             el("span", { class: "pudar ks-batch-ed" }, bt.expired_date ? formatED(bt.expired_date) : "tanpa ED"),
             el("span", { class: "ks-batch-stok" + (stok < 0 ? " ks-negatif" : "") }, formatAngka(stok)),
             (function () {
-              var t = el("button", { type: "button", class: "so-btn-edit-inline", title: "Ubah nomor batch / ED", "aria-label": "Ubah batch" }, "✏");
+              var t = el("button", { type: "button", class: "ks-edit-kecil", title: "Ubah nomor batch / ED", "aria-label": "Ubah batch" }, "✎");
               t.addEventListener("click", function () {
                 bukaModalEditBatch(bt, obat.nama_utama, function () { muatKartuStok(obat, areaHasil); });
               });
@@ -5773,7 +5773,8 @@
               el("td", { "data-label": "Kadaluwarsa", class: "pudar" }, bt.expired_date ? formatED(bt.expired_date) : "—"),
               el("td", { "data-label": "Masuk", class: "n ks-masuk" }, formatAngka(stokAwalBt)),
               el("td", { "data-label": "Keluar", class: "n" }, ""),
-              el("td", { "data-label": "Sisa Stok", class: "n" }, formatAngka(sisaAwalKum))
+              el("td", { "data-label": "Sisa batch", class: "n" }, formatAngka(stokAwalBt)),
+              el("td", { "data-label": "Sisa total", class: "n" }, formatAngka(sisaAwalKum))
             ]));
           });
         } else if (!batchList.length) {
@@ -5785,7 +5786,8 @@
               el("td", {}), el("td", {}), el("td", {}), el("td", {}),
               el("td", { "data-label": "Masuk", class: "n ks-masuk" }, formatAngka(totalAwal)),
               el("td", {}),
-              el("td", { "data-label": "Sisa Stok", class: "n" }, formatAngka(totalAwal))
+              el("td", { "data-label": "Sisa batch", class: "n" }, ""),
+              el("td", { "data-label": "Sisa total", class: "n" }, formatAngka(totalAwal))
             ]));
           }
         }
@@ -5795,7 +5797,7 @@
 
         if (!tampil.length) {
           tBody.appendChild(el("tr", {}, [
-            el("td", { colspan: "8", class: "ks-td-kosong" }, "Tidak ada transaksi.")
+            el("td", { colspan: "9", class: "ks-td-kosong" }, "Tidak ada transaksi.")
           ]));
           return;
         }
@@ -5808,28 +5810,8 @@
             el("td", { "data-label": "Kadaluwarsa", class: "pudar" }, b.expired_date ? formatED(b.expired_date) : "—"),
             el("td", { "data-label": "Masuk", class: "n ks-masuk" }, b.masuk != null ? formatAngka(b.masuk) : ""),
             el("td", { "data-label": "Keluar", class: "n ks-keluar" }, b.keluar != null ? formatAngka(b.keluar) : ""),
-            el("td", { "data-label": "Sisa Stok", class: "n" + (b.sisa < 0 ? " ks-negatif" : "") }, (function() {
-              // Sisa total (besar) + sisa batch aktif (kecil, pudar)
-              var fragEl = document.createDocumentFragment();
-              var totalEl = el("span", { class: "ks-sisa-total" }, formatAngka(b.sisa));
-              fragEl.appendChild(totalEl);
-              // Tampilkan sisa per batch aktif, kecil dan pudar
-              if (batchAktif.length + (tampilTanpa ? 1 : 0) > 1) {
-                var subEl = el("span", { class: "ks-sisa-batch-sub pudar" });
-                var sisaRunBatch = b.sisaPerBatch;
-                var sisaRunTanpa = sisaRunBatch["__tanpa__"] || 0;
-                var teksSub = [];
-                batchAktif.forEach(function(bt) {
-                  var s = sisaRunBatch[bt.id];
-                  if (s == null) return;
-                  teksSub.push((bt.nomor_batch || "(tanpa nomor)") + ": " + formatAngka(s));
-                });
-                if (tampilTanpa) teksSub.push("Tanpa batch: " + formatAngka(sisaRunTanpa));
-                subEl.appendChild(el("span", {}, teksSub.join(" · ")));
-                fragEl.appendChild(subEl);
-              }
-              return fragEl;
-            })())
+            el("td", { "data-label": "Sisa batch", class: "n" + (b.sisaBatch < 0 ? " ks-negatif" : "") }, formatAngka(b.sisaBatch)),
+            el("td", { "data-label": "Sisa total", class: "n" + (b.sisa < 0 ? " ks-negatif" : "") }, el("span", { class: "ks-sisa-total" }, formatAngka(b.sisa)))
           ]));
         });
       }
@@ -5865,7 +5847,8 @@
           el("th", {}, "Kadaluwarsa"),
           el("th", { class: "n" }, "Masuk"),
           el("th", { class: "n" }, "Keluar"),
-          el("th", { class: "n" }, "Sisa Stok")
+          el("th", { class: "n" }, "Sisa batch"),
+          el("th", { class: "n" }, "Sisa total")
         ])
       ]);
 

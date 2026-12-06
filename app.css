@@ -1155,3 +1155,13 @@ tr.so-ditandai td:first-child { box-shadow: inset 3px 0 0 var(--koral); }
 .tema-contoh { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--garis); }
 .tema-contoh span { flex: 1; }
 .umum-cek { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+
+/* Tombol ubah batch di rincian stok per batch (kartu stok): kecil, samar, jelas saat disentuh/diarahkan */
+.ks-edit-kecil {
+  background: none; border: none; cursor: pointer;
+  min-height: 0; min-width: 0; height: auto; width: auto;
+  padding: 0 4px; margin-left: 2px;
+  font-size: 12px; line-height: 1; color: var(--tinta-pudar);
+  opacity: .4; align-self: center;
+}
+.ks-edit-kecil:hover, .ks-edit-kecil:focus-visible { opacity: 1; color: var(--aksen, #3b82f6); }
