@@ -1858,6 +1858,258 @@
     return { totalAwal: totalAwal, baris: baris, akhir: run, totalAkhir: total };
   }
 
+  // ---------- Penanda "perlu periksa di Stockopname" (transaksi diubah dari Kartu stok) ----------
+  var KUNCI_PERIKSA_SO = "lplpo_so_periksa";
+  function bacaPerluPeriksaSO() {
+    try { var o = JSON.parse(localStorage.getItem(KUNCI_PERIKSA_SO) || "{}"); return (o && typeof o === "object") ? o : {}; }
+    catch (e) { return {}; }
+  }
+  function simpanPerluPeriksaSO(o) { try { localStorage.setItem(KUNCI_PERIKSA_SO, JSON.stringify(o)); } catch (e) {} }
+  function tandaiPerluPeriksaSO(obatId) {
+    if (!obatId) return;
+    var o = bacaPerluPeriksaSO(); o[obatId] = new Date().toISOString(); simpanPerluPeriksaSO(o);
+  }
+  function hapusPerluPeriksaSO(obatId) { var o = bacaPerluPeriksaSO(); delete o[obatId]; simpanPerluPeriksaSO(o); }
+
+  // Panel di halaman SO: obat yang transaksinya diubah/dihapus dari Kartu stok (perangkat ini).
+  // Melengkapi banner "berubah sejak sinkron terakhir" yang tidak bisa mendeteksi mutasi yang DIHAPUS.
+  function panelPerluPeriksaSO() {
+    var ids = Object.keys(bacaPerluPeriksaSO());
+    if (!ids.length) return Promise.resolve(null);
+    return fetchSemua("daftar_obat", {
+      filter: ids.map(function (i) { return 'id = "' + i + '"'; }).join(" || "),
+      fields: "id,kode,nama_utama"
+    }).then(function (daftar) {
+      var panel = el("section", { class: "panel so-usang" });
+      function gambarPanel() {
+        panel.textContent = "";
+        var sisa = daftar.filter(function (o) { return bacaPerluPeriksaSO()[o.id]; });
+        if (!sisa.length) { if (panel.parentNode) panel.parentNode.removeChild(panel); return; }
+        panel.appendChild(el("strong", {}, "⚠ " + sisa.length + " obat transaksinya diubah dari Kartu stok"));
+        panel.appendChild(el("p", { class: "pudar", style: "margin:4px 0 8px; font-size:13px" },
+          "Periksa hitungan stok cutoff dan fisiknya di Stockopname, lalu tekan \"Sudah dicek\"."));
+        sisa.forEach(function (o) {
+          var tb = el("button", { type: "button", class: "btn btn-garis so-usang-tombol" }, "Sudah dicek");
+          tb.addEventListener("click", function () { hapusPerluPeriksaSO(o.id); gambarPanel(); });
+          panel.appendChild(el("div", { class: "so-usang-baris" }, [
+            el("div", { class: "so-usang-isi" }, [
+              el("a", { href: "#/stockopname/item/" + o.id, class: "so-usang-nama" }, (o.kode ? o.kode + " " : "") + (o.nama_utama || o.id))
+            ]),
+            tb
+          ]));
+        });
+      }
+      gambarPanel();
+      return panel;
+    }, function () { return null; });
+  }
+
+  // ---------- Tabel riwayat transaksi BERSAMA (Kartu stok + detail SO) ----------
+  // opsi: { batchList, mutasi (array; komponen boleh mengubah isinya), obatId, bisaEdit, tampilDokumen,
+  //         muatUlang(): dipanggil setelah pisah batch, sesudahUbah(tx, apa): dipanggil setelah ubah/hapus,
+  //         pesanHapus: teks setelah hapus }
+  // Hasil: { el, gambar(), setEdit(bool), setFilter("semua"|"masuk"|"keluar") }
+  function buatTabelRiwayat(opsi) {
+    var wadah = el("div", {});
+    var pesanEl = el("p", { class: "pesan", hidden: true });
+    var isiEl = el("div", {});
+    wadah.appendChild(pesanEl); wadah.appendChild(isiEl);
+    var filterJenis = "semua";
+    var obatId = opsi.obatId;
+    var tampilDokumen = opsi.tampilDokumen !== false;
+
+    function tampilPesan(teks, jenis) {
+      pesanEl.textContent = teks; pesanEl.className = "pesan " + (jenis || "info"); pesanEl.hidden = !teks;
+    }
+    function batchDari(id) { return opsi.batchList.filter(function (b) { return b.id === id; })[0]; }
+    function namaBatch(tx) {
+      if (!tx.batch) return "Tanpa batch";
+      var bt = batchDari(tx.batch) || (tx.expand && tx.expand.batch);
+      return bt ? (bt.nomor_batch || "(tanpa nomor)") : "?";
+    }
+    function edBatch(tx) {
+      var bt = tx.batch ? (batchDari(tx.batch) || (tx.expand && tx.expand.batch)) : null;
+      return bt && bt.expired_date ? formatED(bt.expired_date) : "—";
+    }
+    function sesudah(tx, apa) { if (opsi.sesudahUbah) opsi.sesudahUbah(tx, apa); }
+
+    function selJumlah(td, tx, gambarUlang) {
+      var jumlah = Number(tx.jumlah) || 0;
+      var spanJ = el("span", {}, formatAngka(jumlah));
+      var inpJ = el("input", { type: "number", min: "1", step: "1", class: "so-inp-tabel so-inp-jumlah-tabel", value: String(jumlah), hidden: true, inputmode: "numeric" });
+      var indJ = el("span", { class: "so-ind", "aria-hidden": "true" });
+      td.appendChild(spanJ); td.appendChild(inpJ); td.appendChild(indJ);
+      spanJ.addEventListener("click", function () { spanJ.hidden = true; inpJ.hidden = false; inpJ.focus(); inpJ.select(); });
+      inpJ.addEventListener("blur", function () {
+        var v = Number(inpJ.value);
+        if (!v || v < 1 || v === jumlah) { spanJ.hidden = false; inpJ.hidden = true; return; }
+        indJ.className = "so-ind so-ind-loading";
+        LPLPO.ubah("mutasi", tx.id, { jumlah: v }).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
+          tx.jumlah = v;
+          sesudah(tx, "jumlah");
+          gambarUlang();
+        }, function () { indJ.className = "so-ind so-ind-err"; spanJ.hidden = false; inpJ.hidden = true; });
+      });
+      inpJ.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") inpJ.blur();
+        if (e.key === "Escape") { inpJ.value = String(jumlah); inpJ.blur(); }
+      });
+    }
+
+    function gambar() {
+      var kartu = hitungKartuStok(opsi.batchList, opsi.mutasi);
+      var edit = !!opsi.bisaEdit;
+      isiEl.textContent = "";
+
+      var kepala = [el("th", {}, "Tanggal")];
+      if (tampilDokumen) kepala.push(el("th", {}, "Dokumen"));
+      kepala.push(el("th", {}, "Dari / Ke"), el("th", {}, "Batch"), el("th", {}, "Kadaluwarsa"),
+        el("th", { class: "n" }, "Masuk"), el("th", { class: "n" }, "Keluar"),
+        el("th", { class: "n so-th-sisa" }, "Sisa batch"), el("th", { class: "n so-th-sisa" }, "Sisa total"));
+      if (edit) kepala.push(el("th", {}, ""));
+      var jmlKolom = kepala.length;
+      var tbody = el("tbody", {});
+
+      // Saldo awal per batch (hanya yang > 0)
+      var awal = opsi.batchList.filter(function (bt) { return (Number(bt.stok_awal) || 0) > 0; })
+        .sort(function (a, c) { return (a.expired_date || "9999").localeCompare(c.expired_date || "9999"); });
+      var kum = 0;
+      awal.forEach(function (bt, bi) {
+        var a = Number(bt.stok_awal) || 0; kum += a;
+        var sel = [el("td", { "data-label": "Tanggal", class: "pudar" }, bi === 0 ? "Saldo awal" : "")];
+        if (tampilDokumen) sel.push(el("td", { "data-label": "Dokumen" }, ""));
+        sel.push(el("td", { "data-label": "Dari / Ke" }, ""),
+          el("td", { "data-label": "Batch", class: "pudar" }, bt.nomor_batch || "—"),
+          el("td", { "data-label": "Kadaluwarsa", class: "pudar" }, bt.expired_date ? formatED(bt.expired_date) : "—"),
+          el("td", { "data-label": "Masuk", class: "n ks-masuk" }, formatAngka(a)),
+          el("td", { "data-label": "Keluar", class: "n" }, ""),
+          el("td", { "data-label": "Sisa batch", class: "n" }, formatAngka(a)),
+          el("td", { "data-label": "Sisa total", class: "n" }, formatAngka(kum)));
+        if (edit) sel.push(el("td", {}, ""));
+        tbody.appendChild(el("tr", { class: "ks-tr-awal" }, sel));
+      });
+
+      var tampil = kartu.baris.filter(function (r) { return filterJenis === "semua" || r.tx.jenis === filterJenis; });
+      if (!tampil.length) {
+        tbody.appendChild(el("tr", {}, [el("td", { colspan: String(jmlKolom), class: "ks-td-kosong" }, "Tidak ada transaksi.")]));
+      }
+
+      tampil.forEach(function (r) {
+        var tx = r.tx;
+        var unitNama = (tx.expand && tx.expand.unit && tx.expand.unit.nama) || "—";
+        var masuk = tx.jenis === "masuk";
+        var jumlah = Number(tx.jumlah) || 0;
+
+        var tdTgl = el("td", { "data-label": "Tanggal", class: edit ? "so-td-edit" : "" });
+        var spanTgl = el("span", {}, formatTglPendek(tx.tanggal));
+        tdTgl.appendChild(spanTgl);
+        var tdBatch = el("td", { "data-label": "Batch", class: edit ? "so-td-edit" : "pudar" });
+        var spanBatch = el("span", {}, namaBatch(tx));
+        tdBatch.appendChild(spanBatch);
+        var tdMasuk = el("td", { "data-label": "Masuk", class: "n" + (edit ? " so-td-edit" : "") + (masuk ? " ks-masuk" : "") });
+        var tdKeluar = el("td", { "data-label": "Keluar", class: "n" + (edit ? " so-td-edit" : "") + (!masuk ? " ks-keluar" : "") });
+
+        if (!edit) {
+          if (masuk) tdMasuk.textContent = formatAngka(jumlah); else tdKeluar.textContent = formatAngka(jumlah);
+        } else {
+          // tanggal
+          var inpTgl = el("input", { type: "date", class: "so-inp-tabel", value: tx.tanggal ? tx.tanggal.slice(0, 10) : "", hidden: true });
+          var indTgl = el("span", { class: "so-ind", "aria-hidden": "true" });
+          tdTgl.appendChild(inpTgl); tdTgl.appendChild(indTgl);
+          spanTgl.addEventListener("click", function () { spanTgl.hidden = true; inpTgl.hidden = false; inpTgl.focus(); });
+          inpTgl.addEventListener("blur", function () {
+            if (!inpTgl.value || inpTgl.value === (tx.tanggal ? tx.tanggal.slice(0, 10) : "")) { spanTgl.hidden = false; inpTgl.hidden = true; return; }
+            indTgl.className = "so-ind so-ind-loading";
+            LPLPO.ubah("mutasi", tx.id, { tanggal: inpTgl.value }).then(function () {
+              tx.tanggal = inpTgl.value;
+              sesudah(tx, "tanggal");
+              gambar();
+            }, function () { indTgl.className = "so-ind so-ind-err"; spanTgl.hidden = false; inpTgl.hidden = true; });
+          });
+          // batch (dropdown)
+          var selBatch = el("select", { class: "so-pilih-mutasi", hidden: true });
+          var indBatch = el("span", { class: "so-ind", "aria-hidden": "true" });
+          tdBatch.appendChild(selBatch); tdBatch.appendChild(indBatch);
+          var opsiSudah = false;
+          spanBatch.addEventListener("click", function () {
+            if (!opsiSudah) {
+              opsiSudah = true;
+              selBatch.appendChild(el("option", { value: "" }, "Tanpa batch"));
+              opsi.batchList.forEach(function (bt) {
+                selBatch.appendChild(el("option", { value: bt.id }, (bt.nomor_batch || "tanpa nomor") + (bt.expired_date ? " (ED " + formatED(bt.expired_date) + ")" : "")));
+              });
+              selBatch.value = tx.batch || "";
+            }
+            spanBatch.hidden = true; selBatch.hidden = false; selBatch.focus();
+          });
+          selBatch.addEventListener("change", function () {
+            indBatch.className = "so-ind so-ind-loading";
+            LPLPO.ubah("mutasi", tx.id, { batch: selBatch.value || null }).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
+              tx.batch = selBatch.value;
+              if (tx.expand) delete tx.expand.batch;
+              sesudah(tx, "batch");
+              gambar();
+            }, function () { indBatch.className = "so-ind so-ind-err"; spanBatch.hidden = false; selBatch.hidden = true; });
+          });
+          selBatch.addEventListener("blur", function () { setTimeout(function () { spanBatch.hidden = false; selBatch.hidden = true; }, 200); });
+          // jumlah
+          if (masuk) selJumlah(tdMasuk, tx, gambar); else selJumlah(tdKeluar, tx, gambar);
+        }
+
+        var sel = [tdTgl];
+        if (tampilDokumen) sel.push(el("td", { "data-label": "Dokumen" }, ""));
+        sel.push(el("td", { "data-label": "Dari / Ke" }, unitNama), tdBatch,
+          el("td", { "data-label": "Kadaluwarsa", class: "pudar" }, edBatch(tx)),
+          tdMasuk, tdKeluar,
+          el("td", { "data-label": "Sisa batch", class: "n" + (r.sisaBatch < 0 ? " ks-negatif" : "") }, formatAngka(r.sisaBatch)),
+          el("td", { "data-label": "Sisa total", class: "n" + (r.total < 0 ? " ks-negatif" : "") }, el("span", { class: "ks-sisa-total" }, formatAngka(r.total))));
+
+        if (edit) {
+          var tdAksi = el("td", { class: "so-td-aksi" });
+          var tbPisah = el("button", { type: "button", class: "btn btn-garis so-btn-pisah-tx", title: "Pisahkan ke dua batch", "aria-label": "Pisah" }, "⇥");
+          tbPisah.addEventListener("click", function () {
+            opsi.batchList.forEach(function (bt) { if (bt._stok_sistem === undefined) bt._stok_sistem = Number(bt.stok_sistem) || 0; });
+            bukaPopupPisahBatch(tx, Number(tx.jumlah) || 0, opsi.batchList, function () {
+              sesudah(tx, "pisah");
+              if (opsi.muatUlang) opsi.muatUlang();
+            });
+          });
+          var tbHapus = el("button", { type: "button", class: "btn btn-bahaya so-btn-hapus-tx", title: "Hapus", "aria-label": "Hapus" }, "✕");
+          tbHapus.addEventListener("click", function () {
+            var label = formatTglPendek(tx.tanggal) + " · " + (masuk ? "Masuk" : "Keluar") + " " + (Number(tx.jumlah) || 0) + " · " + unitNama;
+            if (!window.confirm("Hapus mutasi ini?\n" + label + "\n\nTidak bisa dibatalkan.")) return;
+            tbHapus.disabled = true;
+            hapusRecord("mutasi", tx.id).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
+              opsi.mutasi.splice(opsi.mutasi.indexOf(tx), 1);
+              sesudah(tx, "hapus");
+              gambar();
+              if (opsi.pesanHapus) tampilPesan(opsi.pesanHapus, "info");
+            }, function (err) {
+              tampilPesan((err && (err.pesan || err.message)) || "Gagal menghapus.", "galat");
+              tbHapus.disabled = false;
+            });
+          });
+          tdAksi.appendChild(tbPisah); tdAksi.appendChild(tbHapus);
+          sel.push(tdAksi);
+        }
+        tbody.appendChild(el("tr", { class: "ks-tr-" + tx.jenis }, sel));
+      });
+
+      isiEl.appendChild(el("div", { class: "daftar ks-tabel-bungkus" }, [
+        el("div", { class: "tabel-gulir" }, [el("table", { class: "kartu so-tx-tabel" }, [el("thead", {}, [el("tr", {}, kepala)]), tbody])])
+      ]));
+      if (edit) isiEl.appendChild(el("p", { class: "pudar", style: "margin:4px 0 8px; font-size:13px" }, "Klik tanggal, batch, atau jumlah untuk mengedit langsung."));
+    }
+
+    gambar();
+    return {
+      el: wadah,
+      gambar: gambar,
+      setEdit: function (v) { opsi.bisaEdit = !!v; gambar(); },
+      setFilter: function (v) { filterJenis = v; gambar(); }
+    };
+  }
+
   // Hitung stok SATU obat dari server (hanya baca). sampaiTgl opsional untuk cutoff.
   // Hasil: { batchList, stokBatch:{id:n}, tanpaBatch:n, total:n }
   function hitungStokObat(obatId, sampaiTgl) {
@@ -4256,6 +4508,11 @@
         });
       });
 
+      // Banner: obat yang transaksinya diubah dari Kartu stok (termasuk yang dihapus)
+      var wadahPeriksa = el("div", {});
+      area.appendChild(wadahPeriksa);
+      panelPerluPeriksaSO().then(function (p) { if (p) wadahPeriksa.appendChild(p); });
+
       // Banner: obat yang stok cutoff-nya usang karena ada mutasi baru/diubah sebelum cutoff
       var wadahUsang = el("div", {});
       area.appendChild(wadahUsang);
@@ -4734,189 +4991,17 @@
       var wadahTabel = el("div", {});
       seksiTx.appendChild(wadahTabel);
 
-      function labelBatchTx(tx) {
-        if (!tx.batch) return "tanpa batch";
-        var bt = (tx.expand && tx.expand.batch) || batchObat.filter(function (x) { return x.id === tx.batch; })[0];
-        if (!bt) return "?";
-        return (bt.nomor_batch || "tanpa nomor") + (bt.expired_date ? " (ED " + formatED(bt.expired_date) + ")" : "");
-      }
-      function opsiBatch() {
-        return [el("option", { value: "" }, "Tanpa batch")].concat(
-          batchObat.map(function (bt) {
-            return el("option", { value: bt.id }, (bt.nomor_batch || "tanpa nomor") + (bt.expired_date ? " (ED " + formatED(bt.expired_date) + ")" : "") + " · stok " + bt._stok_sistem);
-          })
-        );
-      }
-
-      function gambarTabel() {
-        // Urutan + saldo berjalan dari inti bersama (sama dengan Kartu stok)
-        var kartuSO = hitungKartuStok(batchObat, semuaTx);
-        var terurut = kartuSO.baris.map(function (r) { return r.tx; });
-        var sisaArr = kartuSO.baris.map(function (r) { return { total: r.total, batch: r.sisaBatch }; });
-        wadahTabel.textContent = "";
-
-        var thead = el("thead", {}, [el("tr", {}, [
-          el("th", {}, "Tanggal"),
-          el("th", {}, "Dari / Ke"),
-          el("th", {}, "Batch"),
-          el("th", { class: "n" }, "Masuk"),
-          el("th", { class: "n" }, "Keluar"),
-          el("th", { class: "n so-th-sisa" }, "Sisa\nbatch"),
-          el("th", { class: "n so-th-sisa" }, "Sisa\ntotal"),
-          el("th", {}, "")
-        ])]);
-        var tbody = el("tbody", {});
-
-        // Baris saldo awal per batch
-        // Hanya tampilkan baris saldo awal yang ada jumlahnya (stok_awal > 0)
-        var batchAwalAda = batchObat.filter(function (bt) { return (Number(bt.stok_awal) || 0) > 0; });
-        var sisaTotalAwalKumulatif = 0;
-        batchAwalAda.forEach(function (bt, bi) {
-          var stokAwalBt = Number(bt.stok_awal) || 0;
-          sisaTotalAwalKumulatif += stokAwalBt;
-          tbody.appendChild(el("tr", { class: "so-tx-tr-awal" }, [
-            el("td", { "data-label": "Tanggal", class: "pudar" }, bi === 0 ? "Saldo awal" : ""),
-            el("td", { "data-label": "Dari / Ke" }, ""),
-            el("td", { "data-label": "Batch", class: "pudar" }, labelBatch(bt)),
-            el("td", { "data-label": "Masuk", class: "n" }, formatAngka(stokAwalBt)),
-            el("td", { "data-label": "Keluar", class: "n" }, ""),
-            el("td", { "data-label": "Sisa batch", class: "n" }, formatAngka(stokAwalBt)),
-            el("td", { "data-label": "Sisa total", class: "n" }, formatAngka(sisaTotalAwalKumulatif)),
-            el("td", {}, "")
-          ]));
-        });
-        // Jika tidak ada batch sama sekali, tampilkan satu baris ringkasan
-        if (!batchObat.length) {
-          tbody.appendChild(el("tr", { class: "so-tx-tr-awal" }, [
-            el("td", { class: "pudar" }, "Saldo awal"),
-            el("td", {}), el("td", {}),
-            el("td", { class: "n" }, formatAngka(totalStokAwal)),
-            el("td", { class: "n" }, ""),
-            el("td", { class: "n" }, ""),
-            el("td", { class: "n" }, formatAngka(totalStokAwal)),
-            el("td", {})
-          ]));
-        }
-
-        terurut.forEach(function (tx, idx) {
-          var unitNama = (tx.expand && tx.expand.unit && tx.expand.unit.nama) || "-";
-          var sisaObj = sisaArr[idx];
-          var sisaTotal = sisaObj.total;
-          var sisaBatch = sisaObj.batch;
-          var jumlah = Number(tx.jumlah) || 0;
-
-          // Tanggal editable
-          var tdTgl = el("td", { "data-label": "Tanggal", class: "so-td-edit" });
-          var spanTgl = el("span", {}, formatTglPendek(tx.tanggal));
-          var inpTgl = el("input", { type: "date", class: "so-inp-tabel", value: tx.tanggal ? tx.tanggal.slice(0, 10) : "", hidden: true });
-          var indTgl = el("span", { class: "so-ind", "aria-hidden": "true" });
-          tdTgl.appendChild(spanTgl); tdTgl.appendChild(inpTgl); tdTgl.appendChild(indTgl);
-          spanTgl.addEventListener("click", function () { spanTgl.hidden = true; inpTgl.hidden = false; inpTgl.focus(); });
-          inpTgl.addEventListener("blur", function () {
-            if (!inpTgl.value || inpTgl.value === (tx.tanggal ? tx.tanggal.slice(0, 10) : "")) { spanTgl.hidden = false; inpTgl.hidden = true; return; }
-            indTgl.className = "so-ind so-ind-loading";
-            LPLPO.ubah("mutasi", tx.id, { tanggal: inpTgl.value }).then(function () {
-              tx.tanggal = inpTgl.value; spanTgl.textContent = formatTglPendek(inpTgl.value);
-              spanTgl.hidden = false; inpTgl.hidden = true; indTgl.className = "so-ind so-ind-ok";
-              gambarTabel();
-            }, function () { indTgl.className = "so-ind so-ind-err"; spanTgl.hidden = false; inpTgl.hidden = true; });
-          });
-
-          // Batch editable (dropdown)
-          var tdBatch = el("td", { "data-label": "Batch", class: "so-td-edit" });
-          var spanBatch = el("span", {}, labelBatchTx(tx));
-          var selBatch = el("select", { class: "so-pilih-mutasi", hidden: true });
-          var indBatch = el("span", { class: "so-ind", "aria-hidden": "true" });
-          var batchOpsLoaded = false;
-          tdBatch.appendChild(spanBatch); tdBatch.appendChild(selBatch); tdBatch.appendChild(indBatch);
-          spanBatch.addEventListener("click", function () {
-            if (!batchOpsLoaded) { batchOpsLoaded = true; opsiBatch().forEach(function (opt) { selBatch.appendChild(opt); }); selBatch.value = tx.batch || ""; }
-            spanBatch.hidden = true; selBatch.hidden = false; selBatch.focus();
-          });
-          selBatch.addEventListener("change", function () {
-            indBatch.className = "so-ind so-ind-loading";
-            LPLPO.ubah("mutasi", tx.id, { batch: selBatch.value || null }).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
-              tx.batch = selBatch.value;
-              var bt = batchObat.filter(function (x) { return x.id === selBatch.value; })[0];
-              spanBatch.textContent = bt ? (bt.nomor_batch || "tanpa nomor") + (bt.expired_date ? " (ED " + formatED(bt.expired_date) + ")" : "") : "Tanpa batch";
-              spanBatch.hidden = false; selBatch.hidden = true; indBatch.className = "so-ind so-ind-ok";
-            }, function () { indBatch.className = "so-ind so-ind-err"; spanBatch.hidden = false; selBatch.hidden = true; });
-          });
-          selBatch.addEventListener("blur", function () { setTimeout(function () { spanBatch.hidden = false; selBatch.hidden = true; }, 200); });
-
-          // Jumlah editable
-          var tdMasuk = el("td", { "data-label": "Masuk", class: "n so-td-edit" });
-          var tdKeluar = el("td", { "data-label": "Keluar", class: "n so-td-edit" });
-          var tdSisaBatch = el("td", { "data-label": "Sisa batch", class: "n" + (sisaBatch !== null && sisaBatch < 0 ? " ks-negatif" : "") },
-            sisaBatch !== null ? formatAngka(sisaBatch) : "—");
-          var tdSisa = el("td", { "data-label": "Sisa total", class: "n" + (sisaTotal < 0 ? " ks-negatif" : "") }, formatAngka(sisaTotal));
-
-          function buatSelJ(td) {
-            var spanJ = el("span", {}, formatAngka(jumlah));
-            var inpJ = el("input", { type: "number", min: "1", step: "1", class: "so-inp-tabel so-inp-jumlah-tabel", value: String(jumlah), hidden: true, inputmode: "numeric" });
-            var indJ = el("span", { class: "so-ind", "aria-hidden": "true" });
-            td.appendChild(spanJ); td.appendChild(inpJ); td.appendChild(indJ);
-            spanJ.addEventListener("click", function () { spanJ.hidden = true; inpJ.hidden = false; inpJ.focus(); inpJ.select(); });
-            inpJ.addEventListener("blur", function () {
-              var v = Number(inpJ.value);
-              if (!v || v < 1) { spanJ.hidden = false; inpJ.hidden = true; return; }
-              if (v === jumlah) { spanJ.hidden = false; inpJ.hidden = true; return; }
-              indJ.className = "so-ind so-ind-loading";
-              LPLPO.ubah("mutasi", tx.id, { jumlah: v }).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
-                tx.jumlah = v; jumlah = v; spanJ.textContent = formatAngka(v);
-                spanJ.hidden = false; inpJ.hidden = true; indJ.className = "so-ind so-ind-ok";
-                gambarTabel();
-              }, function () { indJ.className = "so-ind so-ind-err"; spanJ.hidden = false; inpJ.hidden = true; });
-            });
-            inpJ.addEventListener("keydown", function (e) {
-              if (e.key === "Enter") inpJ.blur();
-              if (e.key === "Escape") { inpJ.value = String(jumlah); inpJ.blur(); }
-            });
-          }
-
-          if (tx.jenis === "masuk") { buatSelJ(tdMasuk); tdKeluar.textContent = ""; }
-          else { tdMasuk.textContent = ""; buatSelJ(tdKeluar); }
-
-          // Aksi: Pisah + Hapus
-          var tdHapus = el("td", { class: "so-td-aksi" });
-
-          // Tombol Pisah (semua baris, termasuk yang tanpa batch)
-          var tombolPisah = el("button", { type: "button", class: "btn btn-garis so-btn-pisah-tx", title: "Pisahkan ke dua batch", "aria-label": "Pisah" }, "⇥");
-          tombolPisah.addEventListener("click", function () {
-            bukaPopupPisahBatch(tx, jumlah, batchObat, function () {
-              // reload
-              renderDetailItem(area, soId, obatId);
-            });
-          });
-          tdHapus.appendChild(tombolPisah);
-
-          var tombolH = el("button", { type: "button", class: "btn btn-bahaya so-btn-hapus-tx", title: "Hapus", "aria-label": "Hapus" }, "✕");
-          tombolH.addEventListener("click", function () {
-            var label = formatTglPendek(tx.tanggal) + " · " + (tx.jenis === "masuk" ? "Masuk" : "Keluar") + " " + jumlah + " · " + unitNama;
-            if (!window.confirm("Hapus mutasi ini?\n" + label + "\n\nTidak bisa dibatalkan.")) return;
-            tombolH.disabled = true;
-            hapusRecord("mutasi", tx.id).then(function () { return sinkronAtauPeringatan(obatId); }).then(function () {
-              semuaTx.splice(semuaTx.indexOf(tx), 1);
-              gambarTabel();
-              pesanTxGlobal.textContent = "Mutasi dihapus. Klik \"Sinkronkan stok cutoff\" supaya stok cutoff obat ini terbarui.";
-              pesanTxGlobal.className = "pesan info"; pesanTxGlobal.hidden = false;
-            }, function (err) {
-              pesanTxGlobal.textContent = (err && (err.pesan || err.message)) || "Gagal menghapus.";
-              pesanTxGlobal.className = "pesan galat"; pesanTxGlobal.hidden = false;
-              tombolH.disabled = false;
-            });
-          });
-          tdHapus.appendChild(tombolH);
-
-          tbody.appendChild(el("tr", {}, [tdTgl, el("td", { "data-label": "Dari / Ke" }, unitNama), tdBatch, tdMasuk, tdKeluar, tdSisaBatch, tdSisa, tdHapus]));
-        });
-
-        var tabel = el("table", { class: "kartu so-tx-tabel" }, [thead, tbody]);
-        wadahTabel.appendChild(el("div", { class: "tabel-gulir" }, [tabel]));
-        wadahTabel.appendChild(el("p", { class: "pudar", style: "margin:4px 0 8px; font-size:13px" }, "Klik tanggal, batch, atau jumlah untuk mengedit langsung."));
-      }
-
-      gambarTabel();
+      // Tabel riwayat = komponen bersama (sama dengan Kartu stok); di SO selalu mode ubah, tanpa kolom Dokumen
+      var tabRiwayat = buatTabelRiwayat({
+        batchList: batchObat,
+        mutasi: semuaTx,
+        obatId: obatId,
+        bisaEdit: true,
+        tampilDokumen: false,
+        muatUlang: function () { renderDetailItem(area, soId, obatId); },
+        pesanHapus: "Mutasi dihapus. Klik \"Sinkronkan stok cutoff\" supaya stok cutoff obat ini terbarui."
+      });
+      wadahTabel.appendChild(tabRiwayat.el);
       area.appendChild(seksiTx);
 
     }, function (err) {
@@ -5626,7 +5711,7 @@
     });
   }
 
-  function muatKartuStok(obat, areaHasil) {
+  function muatKartuStok(obat, areaHasil, opsiMuat) {
     areaHasil.textContent = "";
     areaHasil.appendChild(el("p", { class: "status-koneksi" }, "Memuat transaksi..."));
 
@@ -5750,72 +5835,23 @@
         ])
       ]);
 
-      // Filter tombol
+      // Tabel riwayat = komponen bersama (sama dengan detail SO). Bawaan: hanya baca.
+      var tab = buatTabelRiwayat({
+        batchList: batchList,
+        mutasi: items,
+        obatId: obat.id,
+        bisaEdit: !!(opsiMuat && opsiMuat.edit),
+        tampilDokumen: true,
+        muatUlang: function () { muatKartuStok(obat, areaHasil, { edit: true }); },
+        sesudahUbah: function (tx, apa) {
+          tandaiPerluPeriksaSO(obat.id);
+          // muat ulang kartu supaya ringkasan atas ikut benar (edit tetap menyala);
+          // "pisah" memuat ulang lewat muatUlang
+          if (apa !== "pisah") muatKartuStok(obat, areaHasil, { edit: true });
+        }
+      });
+
       var filterAktif = "semua";
-      var tBody = el("tbody", {});
-
-      function gambarBaris() {
-        tBody.textContent = "";
-
-        // Baris saldo awal per batch (hanya yang ada jumlahnya), selalu tampil di atas
-        var batchAwal = batchList.filter(function (bt) { return (Number(bt.stok_awal) || 0) > 0; })
-          .sort(function (a, c) { return (a.expired_date || "9999").localeCompare(c.expired_date || "9999"); });
-        if (batchAwal.length) {
-          var sisaAwalKum = 0;
-          batchAwal.forEach(function (bt, bi) {
-            var stokAwalBt = Number(bt.stok_awal) || 0;
-            sisaAwalKum += stokAwalBt;
-            tBody.appendChild(el("tr", { class: "ks-tr-awal" }, [
-              el("td", { "data-label": "Tanggal", class: "pudar" }, bi === 0 ? "Saldo awal" : ""),
-              el("td", { "data-label": "Dokumen" }, ""),
-              el("td", { "data-label": "Dari / Ke", class: "pudar" }, ""),
-              el("td", { "data-label": "Batch", class: "pudar" }, bt.nomor_batch || "—"),
-              el("td", { "data-label": "Kadaluwarsa", class: "pudar" }, bt.expired_date ? formatED(bt.expired_date) : "—"),
-              el("td", { "data-label": "Masuk", class: "n ks-masuk" }, formatAngka(stokAwalBt)),
-              el("td", { "data-label": "Keluar", class: "n" }, ""),
-              el("td", { "data-label": "Sisa batch", class: "n" }, formatAngka(stokAwalBt)),
-              el("td", { "data-label": "Sisa total", class: "n" }, formatAngka(sisaAwalKum))
-            ]));
-          });
-        } else if (!batchList.length) {
-          // Obat tanpa batch — satu baris stok awal total jika ada
-          var totalAwal = batchList.reduce(function (a, bt) { return a + (Number(bt.stok_awal) || 0); }, 0);
-          if (totalAwal > 0) {
-            tBody.appendChild(el("tr", { class: "ks-tr-awal" }, [
-              el("td", { "data-label": "Tanggal", class: "pudar" }, "Saldo awal"),
-              el("td", {}), el("td", {}), el("td", {}), el("td", {}),
-              el("td", { "data-label": "Masuk", class: "n ks-masuk" }, formatAngka(totalAwal)),
-              el("td", {}),
-              el("td", { "data-label": "Sisa batch", class: "n" }, ""),
-              el("td", { "data-label": "Sisa total", class: "n" }, formatAngka(totalAwal))
-            ]));
-          }
-        }
-
-        var tampil = filterAktif === "semua" ? baris
-          : baris.filter(function (b) { return b.jenis === filterAktif; });
-
-        if (!tampil.length) {
-          tBody.appendChild(el("tr", {}, [
-            el("td", { colspan: "9", class: "ks-td-kosong" }, "Tidak ada transaksi.")
-          ]));
-          return;
-        }
-        tampil.forEach(function (b) {
-          tBody.appendChild(el("tr", { class: "ks-tr-" + b.jenis }, [
-            el("td", { "data-label": "Tanggal" }, formatTglPendek(b.tanggal)),
-            el("td", { "data-label": "Dokumen" }, ""),
-            el("td", { "data-label": "Dari / Ke" }, b.unit_nama),
-            el("td", { "data-label": "Batch", class: "pudar" }, b.nomor_batch),
-            el("td", { "data-label": "Kadaluwarsa", class: "pudar" }, b.expired_date ? formatED(b.expired_date) : "—"),
-            el("td", { "data-label": "Masuk", class: "n ks-masuk" }, b.masuk != null ? formatAngka(b.masuk) : ""),
-            el("td", { "data-label": "Keluar", class: "n ks-keluar" }, b.keluar != null ? formatAngka(b.keluar) : ""),
-            el("td", { "data-label": "Sisa batch", class: "n" + (b.sisaBatch < 0 ? " ks-negatif" : "") }, formatAngka(b.sisaBatch)),
-            el("td", { "data-label": "Sisa total", class: "n" + (b.sisa < 0 ? " ks-negatif" : "") }, el("span", { class: "ks-sisa-total" }, formatAngka(b.sisa)))
-          ]));
-        });
-      }
-
       function buatBtnFilter(val, label) {
         var btn = el("button", {
           type: "button",
@@ -5826,39 +5862,28 @@
           filterBar.querySelectorAll(".ks-filter-btn").forEach(function (b) {
             b.classList.toggle("ks-filter-aktif", b === btn);
           });
-          gambarBaris();
+          tab.setFilter(val);
         });
         return btn;
       }
-
       var filterBar = el("div", { class: "ks-filter-bar" }, [
         buatBtnFilter("semua", "Semua"),
         buatBtnFilter("masuk", "Masuk"),
         buatBtnFilter("keluar", "Keluar")
       ]);
 
-      // Tabel — 8 kolom termasuk Dokumen (kosong)
-      var thead = el("thead", {}, [
-        el("tr", {}, [
-          el("th", {}, "Tanggal"),
-          el("th", {}, "Dokumen"),
-          el("th", {}, "Dari / Ke"),
-          el("th", {}, "Batch"),
-          el("th", {}, "Kadaluwarsa"),
-          el("th", { class: "n" }, "Masuk"),
-          el("th", { class: "n" }, "Keluar"),
-          el("th", { class: "n" }, "Sisa batch"),
-          el("th", { class: "n" }, "Sisa total")
-        ])
-      ]);
-
-      gambarBaris();
-
-      var tabel = el("div", { class: "daftar ks-tabel-bungkus" }, [
-        el("div", { class: "tabel-gulir" }, [
-          el("table", { class: "kartu" }, [thead, tBody])
-        ])
-      ]);
+      // Tombol "Ubah transaksi": menyalakan mode edit (sel bisa diklik, ada tombol pisah dan hapus)
+      var modeEdit = !!(opsiMuat && opsiMuat.edit);
+      var tombolUbahTx = el("button", { type: "button", class: "btn btn-garis ks-filter-btn" + (modeEdit ? " ks-filter-aktif" : "") },
+        modeEdit ? "✎ Selesai mengubah" : "✎ Ubah transaksi");
+      tombolUbahTx.addEventListener("click", function () {
+        muatKartuStok(obat, areaHasil, { edit: !modeEdit });
+      });
+      var catatanEdit = modeEdit
+        ? el("p", { class: "pesan info", style: "margin:0 0 8px" }, "Mode ubah aktif. Perubahan transaksi akan menandai obat ini untuk diperiksa di Stockopname.")
+        : null;
+      var barisFilter = el("div", { class: "ks-filter-bar", style: "justify-content:space-between; align-items:center" }, [filterBar, tombolUbahTx]);
+      var tabel = tab.el;
 
       // Tombol sinkron stok live untuk obat ini (batch.stok_sistem + daftar_obat.stok_sistem)
       var tombolSinkronObat = el("button", { type: "button", class: "btn btn-garis" }, "⟳ Sinkronkan stok obat ini");
@@ -5874,10 +5899,10 @@
       });
       var barisSinkron = el("div", { class: "ks-aksi" }, [tombolSinkronObat, statusSinkronObat]);
 
-      areaHasil.append(infoRingkas, barisSinkron, filterBar, tabel);
+      areaHasil.append.apply(areaHasil, [infoRingkas, barisSinkron, barisFilter].concat(catatanEdit ? [catatanEdit] : [], [tabel]));
 
     }, function (err) {
-      tanganiGalat(err, function () { muatKartuStok(obat, areaHasil); }, areaHasil);
+      tanganiGalat(err, function () { muatKartuStok(obat, areaHasil, opsiMuat); }, areaHasil);
     });
   }
 
