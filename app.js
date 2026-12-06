@@ -1822,6 +1822,42 @@
     return { stokBatch: stokBatch, stokObat: stokObat, tanpaBatch: dTanpa };
   }
 
+  // ---------- Kartu stok: urutan + saldo berjalan (dipakai Kartu stok DAN detail SO) ----------
+  // Hari yang sama: masuk dulu baru keluar (supaya saldo berjalan tidak minus sementara), lalu urut id.
+  function urutkanMutasiKartu(daftar) {
+    return daftar.slice().sort(function (a, c) {
+      var ta = (a.tanggal || "").slice(0, 10), tc = (c.tanggal || "").slice(0, 10);
+      if (ta !== tc) return ta < tc ? -1 : 1;
+      var ja = a.jenis === "masuk" ? 0 : 1, jc = c.jenis === "masuk" ? 0 : 1;
+      if (ja !== jc) return ja - jc;
+      return (a.id || "").localeCompare(c.id || "");
+    });
+  }
+
+  // Murni. Hasil: { totalAwal, baris:[{ tx, total, sisaBatch, sisaPerBatch:{batchId|"__tanpa__": n} }], akhir:{...} }
+  // total      = saldo semua batch + tanpa batch setelah baris ini
+  // sisaBatch  = saldo batch milik baris ini ("__tanpa__" bila mutasi tanpa batch; mulai 0)
+  function hitungKartuStok(batchList, mutasiList) {
+    var run = {}, total = 0;
+    batchList.forEach(function (bt) {
+      var a = Number(bt.stok_awal) || 0;
+      run[bt.id] = a; total += a;
+    });
+    var totalAwal = total;
+    run["__tanpa__"] = 0;
+    var baris = urutkanMutasiKartu(mutasiList).map(function (tx) {
+      var j = Number(tx.jumlah) || 0;
+      var d = tx.jenis === "masuk" ? j : -j;
+      var kunci = tx.batch || "__tanpa__";
+      run[kunci] = (run[kunci] || 0) + d;
+      total += d;
+      var salin = {};
+      for (var k in run) salin[k] = run[k];
+      return { tx: tx, total: total, sisaBatch: run[kunci], sisaPerBatch: salin };
+    });
+    return { totalAwal: totalAwal, baris: baris, akhir: run, totalAkhir: total };
+  }
+
   // Hitung stok SATU obat dari server (hanya baca). sampaiTgl opsional untuk cutoff.
   // Hasil: { batchList, stokBatch:{id:n}, tanpaBatch:n, total:n }
   function hitungStokObat(obatId, sampaiTgl) {
@@ -4712,37 +4748,11 @@
         );
       }
 
-      // Hitung sisa total + sisa per-batch berjalan
-      function hitungSisa(daftar) {
-        var sisaTotal = totalStokAwal;
-        var runBatch = {};
-        batchObat.forEach(function (bt) { runBatch[bt.id] = Number(bt.stok_awal) || 0; });
-        return daftar.map(function (tx) {
-          var j = Number(tx.jumlah) || 0;
-          // Mutasi tanpa batch dihitung sebagai baris virtual "Tanpa batch" (saldo mulai 0)
-          var bid = tx.batch || OPSI_TANPA_BATCH;
-          if (tx.jenis === "masuk") {
-            sisaTotal += j;
-            runBatch[bid] = (runBatch[bid] || 0) + j;
-          } else {
-            sisaTotal -= j;
-            runBatch[bid] = (runBatch[bid] || 0) - j;
-          }
-          return { total: sisaTotal, batch: runBatch[bid] };
-        });
-      }
-
       function gambarTabel() {
-        var terurut = semuaTx.slice().sort(function (a, c) {
-          var tglCmp = (a.tanggal || "").localeCompare(c.tanggal || "");
-          if (tglCmp !== 0) return tglCmp;
-          // Hari sama: masuk dulu (urutan saldo tidak minus sementara)
-          var jA = a.jenis === "masuk" ? 0 : 1;
-          var jC = c.jenis === "masuk" ? 0 : 1;
-          if (jA !== jC) return jA - jC;
-          return (a.id || "").localeCompare(c.id || "");
-        });
-        var sisaArr = hitungSisa(terurut);
+        // Urutan + saldo berjalan dari inti bersama (sama dengan Kartu stok)
+        var kartuSO = hitungKartuStok(batchObat, semuaTx);
+        var terurut = kartuSO.baris.map(function (r) { return r.tx; });
+        var sisaArr = kartuSO.baris.map(function (r) { return { total: r.total, batch: r.sisaBatch }; });
         wadahTabel.textContent = "";
 
         var thead = el("thead", {}, [el("tr", {}, [
@@ -5638,28 +5648,19 @@
       var items = hasil[0].items.slice();
       var batchList = hasil[1].items;
 
-      // Hari yang sama: masuk dulu, baru keluar (supaya saldo berjalan tidak minus sementara),
-      // sama seperti urutan di detail obat SO. Selanjutnya urut id.
-      items.sort(function (a, c) {
-        var ta = (a.tanggal || "").slice(0, 10), tc = (c.tanggal || "").slice(0, 10);
-        if (ta !== tc) return ta < tc ? -1 : 1;
-        var ja = a.jenis === "masuk" ? 0 : 1, jc = c.jenis === "masuk" ? 0 : 1;
-        if (ja !== jc) return ja - jc;
-        return (a.id || "").localeCompare(c.id || "");
-      });
+      // Urutan + saldo berjalan dari inti bersama (sama dengan detail SO)
+      var kartu = hitungKartuStok(batchList, items);
+      items = kartu.baris.map(function (r) { return r.tx; });
 
       if (!items.length) {
         areaHasil.appendChild(el("p", { class: "status-koneksi" }, "Belum ada transaksi untuk obat ini."));
         return;
       }
 
-      // Sisa berjalan mulai dari jumlah stok_awal semua batch
-      var totalStokAwal = batchList.reduce(function (acc, bt) { return acc + (Number(bt.stok_awal) || 0); }, 0);
-      var sisa = totalStokAwal;
-      var baris = items.map(function (m) {
+      var baris = kartu.baris.map(function (r) {
+        var m = r.tx;
         var jenis = m.jenis;
         var jumlah = Number(m.jumlah) || 0;
-        if (jenis === "masuk") sisa += jumlah; else sisa -= jumlah;
         var unit  = m.expand && m.expand.unit;
         var batch = m.expand && m.expand.batch;
         return {
@@ -5669,7 +5670,8 @@
           expired_date: batch ? (batch.expired_date || "") : "",
           masuk:        jenis === "masuk"  ? jumlah : null,
           keluar:       jenis === "keluar" ? jumlah : null,
-          sisa:         sisa,
+          sisa:         r.total,
+          sisaPerBatch: r.sisaPerBatch,
           jenis:        jenis
         };
       });
@@ -5682,16 +5684,11 @@
       });
 
       // Info ringkas + rincian batch
-      var sisaTerakhir = baris[baris.length - 1].sisa;
+      var sisaTerakhir = kartu.totalAkhir;
 
-      // Stok "Tanpa batch" = Σ masuk − Σ keluar dari mutasi yang tidak punya relasi batch
-      var saldoTanpa = 0, adaTxTanpa = false;
-      items.forEach(function (m) {
-        if (m.batch) return;
-        adaTxTanpa = true;
-        var j = Number(m.jumlah) || 0;
-        saldoTanpa += (m.jenis === "masuk") ? j : -j;
-      });
+      // Stok "Tanpa batch" = saldo mutasi tanpa relasi batch (dari inti bersama)
+      var saldoTanpa = kartu.akhir["__tanpa__"] || 0;
+      var adaTxTanpa = items.some(function (m) { return !m.batch; });
       var tampilTanpa = adaTxTanpa || obat.pakai_batch === false;
 
       var batchRincian;
@@ -5813,29 +5810,14 @@
             el("td", { "data-label": "Keluar", class: "n ks-keluar" }, b.keluar != null ? formatAngka(b.keluar) : ""),
             el("td", { "data-label": "Sisa Stok", class: "n" + (b.sisa < 0 ? " ks-negatif" : "") }, (function() {
               // Sisa total (besar) + sisa batch aktif (kecil, pudar)
-              var sisaBatchArr = batchAktif.filter(function(bt) {
-                // Hitung sisa batch ini dari baris sampai sini
-                return bt.nomor_batch === b.nomor_batch || (!bt.nomor_batch && b.nomor_batch === "—");
-              });
               var fragEl = document.createDocumentFragment();
               var totalEl = el("span", { class: "ks-sisa-total" }, formatAngka(b.sisa));
               fragEl.appendChild(totalEl);
               // Tampilkan sisa per batch aktif, kecil dan pudar
               if (batchAktif.length + (tampilTanpa ? 1 : 0) > 1) {
                 var subEl = el("span", { class: "ks-sisa-batch-sub pudar" });
-                // Hitung sisa running per batch sampai baris ini
-                var sisaRunBatch = {};
-                var sisaRunTanpa = 0; // saldo "Tanpa batch" (mulai 0)
-                var allRows = baris.slice(0, baris.indexOf(b) + 1);
-                // Init dengan stok awal
-                batchList.forEach(function(bt) { sisaRunBatch[bt.id] = Number(bt.stok_awal) || 0; });
-                // Update dengan mutasi sampai baris ini
-                items.slice(0, baris.indexOf(b) + 1).forEach(function(m) {
-                  var j = Number(m.jumlah) || 0;
-                  if (!m.batch) { sisaRunTanpa += (m.jenis === "masuk") ? j : -j; return; }
-                  if (m.jenis === "masuk") sisaRunBatch[m.batch] = (sisaRunBatch[m.batch] || 0) + j;
-                  else sisaRunBatch[m.batch] = (sisaRunBatch[m.batch] || 0) - j;
-                });
+                var sisaRunBatch = b.sisaPerBatch;
+                var sisaRunTanpa = sisaRunBatch["__tanpa__"] || 0;
                 var teksSub = [];
                 batchAktif.forEach(function(bt) {
                   var s = sisaRunBatch[bt.id];
