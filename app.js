@@ -2141,11 +2141,12 @@
 
   // Hitung stok SATU obat dari server (hanya baca). sampaiTgl opsional untuk cutoff.
   // Hasil: { batchList, stokBatch:{id:n}, tanpaBatch:n, total:n }
-  function hitungStokObat(obatId, sampaiTgl) {
+  // batchList opsional: bila sudah dimiliki pemanggil, tidak perlu diambil ulang.
+  function hitungStokObat(obatId, sampaiTgl, batchList) {
     var fm = 'obat = "' + obatId + '"';
     if (sampaiTgl) fm += ' && tanggal <= "' + sampaiTgl + '"';
     return Promise.all([
-      fetchSemua("batch", { filter: 'obat = "' + obatId + '"', sort: "id" }),
+      batchList ? Promise.resolve(batchList) : fetchSemua("batch", { filter: 'obat = "' + obatId + '"', sort: "id" }),
       fetchSemua("mutasi", { filter: fm, sort: "tanggal,id" })
     ]).then(function (h) {
       var hit = hitungStokDari(h[0], h[1]);
@@ -3563,12 +3564,8 @@
     var f = 'obat = "' + obatId + '" && batch = ""';
     if (sampaiTgl) f += ' && tanggal <= "' + sampaiTgl + '"';
     return daftarSemua("mutasi", { perPage: 500, filter: f, sort: "tanggal,id" }).then(function (d) {
-      var s = 0;
-      d.items.forEach(function (tx) {
-        var j = Number(tx.jumlah) || 0;
-        s += (tx.jenis === "masuk") ? j : -j;
-      });
-      return s;
+      // Rumus bersama: tanpa batch = saldo mutasi yang tidak punya relasi batch
+      return hitungStokDari([], d.items).tanpaBatch[obatId] || 0;
     });
   }
 
@@ -4248,20 +4245,8 @@
       // Proses satu obat: fetch mutasi ter-cutoff, hitung, simpan stok_cutoff
       function prosesObat(obatId) {
         var batchList = obatBatch[obatId];
-        return daftarSemua("mutasi", {
-          perPage: 500, sort: "tanggal,id",
-          filter: 'obat = "' + obatId + '" && tanggal <= "' + cutoff + '"'
-        }).then(function (dm) {
-          var txList = dm.items || [];
-          var sisaBatch = {};
-          batchList.forEach(function (bt) { sisaBatch[bt.id] = Number(bt.stok_awal) || 0; });
-          txList.forEach(function (tx) {
-            if (!tx.batch) return;
-            if (!(tx.batch in sisaBatch)) sisaBatch[tx.batch] = 0;
-            var j = Number(tx.jumlah) || 0;
-            if (tx.jenis === "masuk") sisaBatch[tx.batch] += j;
-            else sisaBatch[tx.batch] -= j;
-          });
+        return hitungStokObat(obatId, cutoff, batchList).then(function (hit) {
+          var sisaBatch = hit.stokBatch; // rumus bersama
 
           // Simpan stok_cutoff hanya ke item SO yang sudah ada (batch yang sudah dihitung fisiknya).
           // Tidak membuat item baru: PocketBase v0.22 menyimpan angka kosong sebagai 0, sehingga
@@ -4321,17 +4306,8 @@
       return antrianSeri(ids.map(function (obatId) {
         return function () {
           var batchObat = semuaBatch.filter(function (bt) { return !bt._tanpa && (bt.obat || bt.daftar_obat) === obatId; });
-          return daftarSemua("mutasi", {
-            perPage: 500, sort: "tanggal,id",
-            filter: 'obat = "' + obatId + '" && tanggal <= "' + cutoff + '"'
-          }).then(function (dt) {
-            var sisa = {};
-            batchObat.forEach(function (bt) { sisa[bt.id] = Number(bt.stok_awal) || 0; });
-            dt.items.forEach(function (tx) {
-              if (!tx.batch) return;
-              if (!(tx.batch in sisa)) sisa[tx.batch] = 0;
-              sisa[tx.batch] += (tx.jenis === "masuk" ? 1 : -1) * (Number(tx.jumlah) || 0);
-            });
+          return hitungStokObat(obatId, cutoff, batchObat).then(function (hit) {
+            var sisa = hit.stokBatch; // rumus bersama
             var perubahan = [];
             soItems.forEach(function (si) {
               if (!si.batch || si.obat !== obatId) return;
@@ -4394,7 +4370,6 @@
     });
     if (!perlu.length) return Promise.resolve();
     var sisa = {};
-    perlu.forEach(function (b) { sisa[b.id] = Number(b.stok_awal) || 0; });
     var potong = [];
     for (var i = 0; i < perlu.length; i += 25) potong.push(perlu.slice(i, i + 25));
     return antrianSeri(potong.map(function (grup) {
@@ -4405,11 +4380,8 @@
           filter: '(' + f + ') && tanggal <= "' + cutoff + '"',
           fields: "id,batch,jenis,jumlah"
         }).then(function (dm) {
-          dm.items.forEach(function (tx) {
-            if (!(tx.batch in sisa)) return;
-            var j = Number(tx.jumlah) || 0;
-            sisa[tx.batch] += (tx.jenis === "masuk") ? j : -j;
-          });
+          var hit = hitungStokDari(grup, dm.items); // rumus bersama
+          grup.forEach(function (b) { sisa[b.id] = hit.stokBatch[b.id]; });
         });
       };
     })).then(function () {
@@ -4795,20 +4767,17 @@
         return null;
       }
 
-      // _stok_sistem: pakai stok_cutoff dari SO kalau sudah ada, fallback ke stok_sistem live
+      // Saldo s.d. cutoff dari rumus bersama (semuaTx sudah ter-cutoff)
+      var hitCutoff = hitungStokDari(batchObat, semuaTx);
+
+      // _stok_sistem: pakai stok_cutoff dari SO kalau sudah ada, selain itu hitung dari mutasi s.d. cutoff
+      // (bukan batch.stok_sistem live yang bisa usang)
       batchObat.forEach(function (b) {
         var si = itemIndex[b.id];
         if (si && si.stok_cutoff !== null && si.stok_cutoff !== undefined && si.stok_cutoff !== "") {
           b._stok_sistem = Number(si.stok_cutoff);
         } else {
-          // Tanpa item SO: hitung dari mutasi s.d. cutoff (bukan batch.stok_sistem live yang bisa usang)
-          var sisaHit = Number(b.stok_awal) || 0;
-          semuaTx.forEach(function (tx) {
-            if (tx.batch !== b.id) return;
-            var jm = Number(tx.jumlah) || 0;
-            sisaHit += (tx.jenis === "masuk") ? jm : -jm;
-          });
-          b._stok_sistem = sisaHit;
+          b._stok_sistem = hitCutoff.stokBatch[b.id] || 0;
         }
       });
 
@@ -4818,12 +4787,7 @@
       var batchSO = batchObat.slice();
       var adaTxTanpa = semuaTx.some(function (tx) { return !tx.batch; });
       if (adaTxTanpa || itemIndex[idBatchTanpa(obatId)] || obat.pakai_batch === false) {
-        var saldoTanpa = 0;
-        semuaTx.forEach(function (tx) {
-          if (tx.batch) return;
-          var j = Number(tx.jumlah) || 0;
-          saldoTanpa += (tx.jenis === "masuk") ? j : -j;
-        });
+        var saldoTanpa = hitCutoff.tanpaBatch[obatId] || 0;
         batchSO.push({
           id: idBatchTanpa(obatId), _tanpa: true, obat: obatId,
           nomor_batch: "", expired_date: "", stok_awal: 0, _stok_sistem: saldoTanpa
@@ -4959,15 +4923,7 @@
         indRecalc.className = "so-ind so-ind-loading";
 
         // Hitung stok_cutoff dari semuaTx (sudah difilter s.d. cutoff)
-        var sisaBatch = {};
-        batchObat.forEach(function (bt) { sisaBatch[bt.id] = Number(bt.stok_awal) || 0; });
-        semuaTx.forEach(function (tx) {
-          if (!tx.batch) return;
-          var j = Number(tx.jumlah) || 0;
-          if (!(tx.batch in sisaBatch)) sisaBatch[tx.batch] = 0;
-          if (tx.jenis === "masuk") sisaBatch[tx.batch] += j;
-          else sisaBatch[tx.batch] -= j;
-        });
+        var sisaBatch = hitungStokDari(batchObat, semuaTx).stokBatch; // rumus bersama
 
         // Simpan ke stockopname_item.stok_cutoff — tidak sentuh batch.stok_sistem.
         // Hanya untuk item SO yang sudah ada (tidak membuat item baru: angka kosong di PocketBase
