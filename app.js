@@ -1927,9 +1927,13 @@
       var bt = batchDari(tx.batch) || (tx.expand && tx.expand.batch);
       return bt ? (bt.nomor_batch || "(tanpa nomor)") : "?";
     }
+    // Baris kecil ED di bawah nomor batch ("" bila bukan batch bernomor)
+    function teksED(bt) {
+      if (!bt) return "";
+      return bt.expired_date ? "ED " + formatED(bt.expired_date) : "tanpa ED";
+    }
     function edBatch(tx) {
-      var bt = tx.batch ? (batchDari(tx.batch) || (tx.expand && tx.expand.batch)) : null;
-      return bt && bt.expired_date ? formatED(bt.expired_date) : "—";
+      return tx.batch ? teksED(batchDari(tx.batch) || (tx.expand && tx.expand.batch)) : "";
     }
     function sesudah(tx, apa) { if (opsi.sesudahUbah) opsi.sesudahUbah(tx, apa); }
 
@@ -1963,7 +1967,7 @@
 
       var kepala = [el("th", {}, "Tanggal")];
       if (tampilDokumen) kepala.push(el("th", {}, "Dokumen"));
-      kepala.push(el("th", {}, "Dari / Ke"), el("th", {}, "Batch"), el("th", {}, "Kadaluwarsa"),
+      kepala.push(el("th", {}, "Dari / Ke"), el("th", {}, "Batch / ED"),
         el("th", { class: "n" }, "Masuk"), el("th", { class: "n" }, "Keluar"),
         el("th", { class: "n so-th-sisa" }, "Sisa batch"), el("th", { class: "n so-th-sisa" }, "Sisa total"));
       if (edit) kepala.push(el("th", {}, ""));
@@ -1979,8 +1983,7 @@
         var sel = [el("td", { "data-label": "Tanggal", class: "pudar" }, bi === 0 ? "Saldo awal" : "")];
         if (tampilDokumen) sel.push(el("td", { "data-label": "Dokumen" }, ""));
         sel.push(el("td", { "data-label": "Dari / Ke" }, ""),
-          el("td", { "data-label": "Batch", class: "pudar" }, bt.nomor_batch || "—"),
-          el("td", { "data-label": "Kadaluwarsa", class: "pudar" }, bt.expired_date ? formatED(bt.expired_date) : "—"),
+          el("td", { "data-label": "Batch / ED", class: "pudar" }, [el("div", {}, bt.nomor_batch || "—"), el("div", { class: "ks-ed-kecil" }, teksED(bt))]),
           el("td", { "data-label": "Masuk", class: "n ks-masuk" }, formatAngka(a)),
           el("td", { "data-label": "Keluar", class: "n" }, ""),
           el("td", { "data-label": "Sisa batch", class: "n" }, formatAngka(a)),
@@ -2003,9 +2006,11 @@
         var tdTgl = el("td", { "data-label": "Tanggal", class: edit ? "so-td-edit" : "" });
         var spanTgl = el("span", {}, formatTglPendek(tx.tanggal));
         tdTgl.appendChild(spanTgl);
-        var tdBatch = el("td", { "data-label": "Batch", class: edit ? "so-td-edit" : "pudar" });
+        var tdBatch = el("td", { "data-label": "Batch / ED", class: edit ? "so-td-edit" : "pudar" });
         var spanBatch = el("span", {}, namaBatch(tx));
+        var edKecil = el("div", { class: "ks-ed-kecil" }, edBatch(tx));
         tdBatch.appendChild(spanBatch);
+        tdBatch.appendChild(edKecil);
         var tdMasuk = el("td", { "data-label": "Masuk", class: "n" + (edit ? " so-td-edit" : "") + (masuk ? " ks-masuk" : "") });
         var tdKeluar = el("td", { "data-label": "Keluar", class: "n" + (edit ? " so-td-edit" : "") + (!masuk ? " ks-keluar" : "") });
 
@@ -2013,18 +2018,43 @@
           if (masuk) tdMasuk.textContent = formatAngka(jumlah); else tdKeluar.textContent = formatAngka(jumlah);
         } else {
           // tanggal
-          var inpTgl = el("input", { type: "date", class: "so-inp-tabel", value: tx.tanggal ? tx.tanggal.slice(0, 10) : "", hidden: true });
+          // Input tanggal dd/mm/yyyy (bukan input date bawaan browser yang mengikuti bahasa browser, bisa mm/dd/yyyy)
+          var tglAwal = tx.tanggal ? tx.tanggal.slice(0, 10) : "";
+          var tg = buatInputTanggal(tglAwal, null, { label: "Tanggal transaksi" });
+          tg.el.style.display = "none";
           var indTgl = el("span", { class: "so-ind", "aria-hidden": "true" });
-          tdTgl.appendChild(inpTgl); tdTgl.appendChild(indTgl);
-          spanTgl.addEventListener("click", function () { spanTgl.hidden = true; inpTgl.hidden = false; inpTgl.focus(); });
-          inpTgl.addEventListener("blur", function () {
-            if (!inpTgl.value || inpTgl.value === (tx.tanggal ? tx.tanggal.slice(0, 10) : "")) { spanTgl.hidden = false; inpTgl.hidden = true; return; }
+          tdTgl.appendChild(tg.el); tdTgl.appendChild(indTgl);
+          function tutupTgl() { tg.el.style.display = "none"; spanTgl.hidden = false; }
+          spanTgl.addEventListener("click", function () {
+            spanTgl.hidden = true; tg.el.style.display = "";
+            var i1 = tg.el.querySelector("input"); if (i1) i1.focus();
+          });
+          function tanggalSahih(v) {
+            var p = v.split("-"); var y = +p[0], m = +p[1], d = +p[2];
+            if (!y || m < 1 || m > 12 || d < 1) return false;
+            return d <= new Date(y, m, 0).getDate();
+          }
+          var sedangSimpanTgl = false;
+          function simpanTgl() {
+            if (sedangSimpanTgl) return;
+            var v = tg.getValue();
+            if (!v || v === tglAwal) { tutupTgl(); return; }
+            if (!tanggalSahih(v)) { indTgl.className = "so-ind so-ind-err"; tg.setValue(tglAwal); tutupTgl(); return; }
+            sedangSimpanTgl = true;
             indTgl.className = "so-ind so-ind-loading";
-            LPLPO.ubah("mutasi", tx.id, { tanggal: inpTgl.value }).then(function () {
-              tx.tanggal = inpTgl.value;
+            LPLPO.ubah("mutasi", tx.id, { tanggal: v }).then(function () {
+              tx.tanggal = v;
               sesudah(tx, "tanggal");
               gambar();
-            }, function () { indTgl.className = "so-ind so-ind-err"; spanTgl.hidden = false; inpTgl.hidden = true; });
+            }, function () { sedangSimpanTgl = false; indTgl.className = "so-ind so-ind-err"; tutupTgl(); });
+          }
+          tg.el.addEventListener("focusout", function (e) {
+            if (e.relatedTarget && tg.el.contains(e.relatedTarget)) return;
+            setTimeout(simpanTgl, 0);
+          });
+          tg.el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") { var f = tg.el.querySelector("input:focus"); if (f) f.blur(); }
+            if (e.key === "Escape") { tg.setValue(tglAwal); tutupTgl(); }
           });
           // batch (dropdown)
           var selBatch = el("select", { class: "so-pilih-mutasi", hidden: true });
@@ -2040,7 +2070,7 @@
               });
               selBatch.value = tx.batch || "";
             }
-            spanBatch.hidden = true; selBatch.hidden = false; selBatch.focus();
+            spanBatch.hidden = true; edKecil.hidden = true; selBatch.hidden = false; selBatch.focus();
           });
           selBatch.addEventListener("change", function () {
             indBatch.className = "so-ind so-ind-loading";
@@ -2049,9 +2079,9 @@
               if (tx.expand) delete tx.expand.batch;
               sesudah(tx, "batch");
               gambar();
-            }, function () { indBatch.className = "so-ind so-ind-err"; spanBatch.hidden = false; selBatch.hidden = true; });
+            }, function () { indBatch.className = "so-ind so-ind-err"; spanBatch.hidden = false; edKecil.hidden = false; selBatch.hidden = true; });
           });
-          selBatch.addEventListener("blur", function () { setTimeout(function () { spanBatch.hidden = false; selBatch.hidden = true; }, 200); });
+          selBatch.addEventListener("blur", function () { setTimeout(function () { spanBatch.hidden = false; edKecil.hidden = false; selBatch.hidden = true; }, 200); });
           // jumlah
           if (masuk) selJumlah(tdMasuk, tx, gambar); else selJumlah(tdKeluar, tx, gambar);
         }
@@ -2059,7 +2089,6 @@
         var sel = [tdTgl];
         if (tampilDokumen) sel.push(el("td", { "data-label": "Dokumen" }, ""));
         sel.push(el("td", { "data-label": "Dari / Ke" }, unitNama), tdBatch,
-          el("td", { "data-label": "Kadaluwarsa", class: "pudar" }, edBatch(tx)),
           tdMasuk, tdKeluar,
           el("td", { "data-label": "Sisa batch", class: "n" + (r.sisaBatch < 0 ? " ks-negatif" : "") }, formatAngka(r.sisaBatch)),
           el("td", { "data-label": "Sisa total", class: "n" + (r.total < 0 ? " ks-negatif" : "") }, el("span", { class: "ks-sisa-total" }, formatAngka(r.total))));
