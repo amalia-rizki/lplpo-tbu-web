@@ -1165,3 +1165,7 @@ tr.so-ditandai td:first-child { box-shadow: inset 3px 0 0 var(--koral); }
   opacity: .4; align-self: center;
 }
 .ks-edit-kecil:hover, .ks-edit-kecil:focus-visible { opacity: 1; color: var(--aksen, #3b82f6); }
+
+/* Kolom "Sisa batch" (kartu stok dan SO tab Transaksi): sengaja kurang menonjol supaya tidak tertukar dengan "Sisa total" */
+td[data-label="Sisa batch"] { font-size: .9em; font-weight: 400; }
+td[data-label="Sisa batch"]:not([class*="neg"]) { color: var(--tinta-pudar); }
