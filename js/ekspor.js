@@ -29,6 +29,11 @@ function ambilPermintaanCsv() {
 function teksSelCsv(td) {
   if (td.hasAttribute("data-csv")) return td.getAttribute("data-csv");
   var salin = td.cloneNode(true);
+  // buang bagian yang sedang tersembunyi di layar (mis. kotak isian tanggal/jumlah yang belum dibuka)
+  var asli = td.querySelectorAll("*"), kloning = salin.querySelectorAll("*");
+  for (var q = asli.length - 1; q >= 0; q--) {
+    if (!asli[q].offsetParent && asli[q].getClientRects().length === 0) kloning[q].remove();
+  }
   var teksTombol = [].map.call(salin.querySelectorAll("button"), function (x) { return x.textContent.trim(); })
     .filter(function (x) { return x && !/^(ubah|hapus|edit|[✎✏🗑×✕✖\uFE0F\s]+)$/i.test(x); }).join(" ");
   [].forEach.call(salin.querySelectorAll("button, .sembunyi-csv"), function (x) { x.remove(); });
@@ -73,21 +78,25 @@ function daftarTabelHalaman() {
   return hasil;
 }
 
+// Satu sel boleh menghasilkan beberapa kolom: <th data-csv-judul="Batch\u001fED"> dan <td data-csv="no\u001ftgl">.
 function tabelKeCsv(tabel, sep) {
   var baris = [];
   [].forEach.call(tabel.rows, function (tr) {
     var sel = [];
     [].forEach.call(tr.cells, function (c) {
-      var v = c.tagName === "TH" ? c.textContent.replace(/\s+/g, " ").trim() : teksSelCsv(c);
-      sel.push(v);
+      var v = c.tagName === "TH" ? (c.getAttribute("data-csv-judul") || c.textContent.replace(/\s+/g, " ").trim()) : teksSelCsv(c);
+      v.split("\u001f").forEach(function (bag) { sel.push(bag); });
       for (var k = 1; k < (c.colSpan || 1); k++) sel.push("");
     });
     baris.push(sel);
   });
   if (!baris.length) return "";
-  // buang kolom aksi (judul kosong / Aksi / Ubah / Hapus)
+  // buang kolom aksi (judul kosong / Aksi / Ubah / Hapus) dan kolom yang seluruh isinya kosong (mis. Dokumen)
   var judul = baris[0], buang = {};
-  judul.forEach(function (j, i) { if (!j || /^(aksi|ubah|hapus|edit)$/i.test(j)) buang[i] = true; });
+  judul.forEach(function (j, i) {
+    var kosong = baris.slice(1).every(function (b) { return !b[i]; });
+    if (!j || /^(aksi|ubah|hapus|edit)$/i.test(j) || kosong) buang[i] = true;
+  });
   var kutip = function (v) {
     v = String(v === undefined ? "" : v);
     return (v.indexOf(sep) >= 0 || /["\r\n]/.test(v)) ? '"' + v.replace(/"/g, '""') + '"' : v;

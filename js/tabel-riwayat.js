@@ -64,7 +64,7 @@ function buatTabelRiwayat(opsi) {
 
     var kepala = [el("th", {}, "Tanggal")];
     if (tampilDokumen) kepala.push(el("th", {}, "Dokumen"));
-    kepala.push(el("th", {}, "Dari / Ke"), el("th", {}, "Batch / ED"),
+    kepala.push(el("th", {}, "Dari / Ke"), el("th", { "data-csv-judul": "Batch\u001fED" }, "Batch / ED"),
       el("th", { class: "n" }, "Masuk"), el("th", { class: "n" }, "Keluar"),
       el("th", { class: "n so-th-sisa" }, "Sisa batch"), el("th", { class: "n so-th-sisa" }, "Sisa total"));
     if (edit) kepala.push(el("th", {}, ""));
@@ -77,14 +77,14 @@ function buatTabelRiwayat(opsi) {
     var kum = 0;
     awal.forEach(function (bt, bi) {
       var a = Number(bt.stok_awal) || 0; kum += a;
-      var sel = [el("td", { "data-label": "Tanggal", class: "pudar" }, bi === 0 ? "Saldo awal" : "")];
+      var sel = [el("td", { "data-label": "Tanggal", "data-csv": bi === 0 ? "Saldo awal" : "", class: "pudar" }, bi === 0 ? "Saldo awal" : "")];
       if (tampilDokumen) sel.push(el("td", { "data-label": "Dokumen" }, ""));
       sel.push(el("td", { "data-label": "Dari / Ke" }, ""),
-        el("td", { "data-label": "Batch / ED", class: "pudar" }, [el("div", {}, bt.nomor_batch || "—"), el("div", { class: "ks-ed-kecil" }, teksED(bt))]),
-        el("td", { "data-label": "Masuk", class: "n ks-masuk" }, formatAngka(a)),
+        el("td", { "data-label": "Batch / ED", "data-csv": (bt.nomor_batch || "") + "\u001f" + (bt.expired_date ? String(bt.expired_date).slice(0, 7) : ""), class: "pudar" }, [el("div", {}, bt.nomor_batch || "—"), el("div", { class: "ks-ed-kecil" }, teksED(bt))]),
+        el("td", { "data-label": "Masuk", "data-csv": String(a), class: "n ks-masuk" }, formatAngka(a)),
         el("td", { "data-label": "Keluar", class: "n" }, ""),
-        el("td", { "data-label": "Sisa batch", class: "n" }, formatAngka(a)),
-        el("td", { "data-label": "Sisa total", class: "n" }, formatAngka(kum)));
+        el("td", { "data-label": "Sisa batch", "data-csv": String(a), class: "n" }, formatAngka(a)),
+        el("td", { "data-label": "Sisa total", "data-csv": String(kum), class: "n" }, formatAngka(kum)));
       if (edit) sel.push(el("td", {}, ""));
       tbody.appendChild(el("tr", { class: "ks-tr-awal" }, sel));
     });
@@ -100,16 +100,20 @@ function buatTabelRiwayat(opsi) {
       var masuk = tx.jenis === "masuk";
       var jumlah = Number(tx.jumlah) || 0;
 
-      var tdTgl = el("td", { "data-label": "Tanggal", class: edit ? "so-td-edit" : "" });
+      // data-csv = nilai mentah untuk ekspor CSV (lihat js/ekspor.js)
+      var btCsv = tx.batch ? (batchDari(tx.batch) || (tx.expand && tx.expand.batch)) : null;
+      var nilaiBatchCsv = (btCsv && btCsv.nomor_batch ? btCsv.nomor_batch : "") + "\u001f" +
+        (btCsv && btCsv.expired_date ? String(btCsv.expired_date).slice(0, 7) : "");
+      var tdTgl = el("td", { "data-label": "Tanggal", "data-csv": tx.tanggal ? String(tx.tanggal).slice(0, 10) : "", class: edit ? "so-td-edit" : "" });
       var spanTgl = el("span", {}, formatTglPendek(tx.tanggal));
       tdTgl.appendChild(spanTgl);
-      var tdBatch = el("td", { "data-label": "Batch / ED", class: edit ? "so-td-edit" : "pudar" });
+      var tdBatch = el("td", { "data-label": "Batch / ED", "data-csv": nilaiBatchCsv, class: edit ? "so-td-edit" : "pudar" });
       var spanBatch = el("span", {}, namaBatch(tx));
       var edKecil = el("div", { class: "ks-ed-kecil" }, edBatch(tx));
       tdBatch.appendChild(spanBatch);
       tdBatch.appendChild(edKecil);
-      var tdMasuk = el("td", { "data-label": "Masuk", class: "n" + (edit ? " so-td-edit" : "") + (masuk ? " ks-masuk" : "") });
-      var tdKeluar = el("td", { "data-label": "Keluar", class: "n" + (edit ? " so-td-edit" : "") + (!masuk ? " ks-keluar" : "") });
+      var tdMasuk = el("td", { "data-label": "Masuk", "data-csv": masuk ? String(jumlah) : "", class: "n" + (edit ? " so-td-edit" : "") + (masuk ? " ks-masuk" : "") });
+      var tdKeluar = el("td", { "data-label": "Keluar", "data-csv": !masuk ? String(jumlah) : "", class: "n" + (edit ? " so-td-edit" : "") + (!masuk ? " ks-keluar" : "") });
 
       if (!edit) {
         if (masuk) tdMasuk.textContent = formatAngka(jumlah); else tdKeluar.textContent = formatAngka(jumlah);
@@ -187,8 +191,8 @@ function buatTabelRiwayat(opsi) {
       if (tampilDokumen) sel.push(el("td", { "data-label": "Dokumen" }, ""));
       sel.push(el("td", { "data-label": "Dari / Ke" }, unitNama), tdBatch,
         tdMasuk, tdKeluar,
-        el("td", { "data-label": "Sisa batch", class: "n" + (r.sisaBatch < 0 ? " ks-negatif" : "") }, formatAngka(r.sisaBatch)),
-        el("td", { "data-label": "Sisa total", class: "n" + (r.total < 0 ? " ks-negatif" : "") }, el("span", { class: "ks-sisa-total" }, formatAngka(r.total))));
+        el("td", { "data-label": "Sisa batch", "data-csv": String(r.sisaBatch), class: "n" + (r.sisaBatch < 0 ? " ks-negatif" : "") }, formatAngka(r.sisaBatch)),
+        el("td", { "data-label": "Sisa total", "data-csv": String(r.total), class: "n" + (r.total < 0 ? " ks-negatif" : "") }, el("span", { class: "ks-sisa-total" }, formatAngka(r.total))));
 
       if (edit) {
         var tdAksi = el("td", { class: "so-td-aksi" });
