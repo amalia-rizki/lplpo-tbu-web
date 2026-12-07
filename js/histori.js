@@ -189,8 +189,8 @@ function renderHistori() {
         buatModalEditMutasi(m, obatE, batchE, unitE, function () { muat(); });
       });
 
-      var tdMasuk = el("td", { "data-label": "Masuk", class: "n" });
-      var tdKeluar = el("td", { "data-label": "Keluar", class: "n" });
+      var tdMasuk = el("td", { "data-label": "Masuk", "data-csv": jenisMasuk ? String(m.jumlah) : "", class: "n" });
+      var tdKeluar = el("td", { "data-label": "Keluar", "data-csv": jenisMasuk ? "" : String(m.jumlah), class: "n" });
       if (jenisMasuk) {
         tdMasuk.appendChild(el("span", { class: "hist-masuk" }, formatAngka(m.jumlah)));
       } else {
@@ -199,7 +199,7 @@ function renderHistori() {
 
       // Helper: buat nama obat td dengan kode + nama terpotong max 30 char
       function buatTdObat(obatE) {
-        var td = el("td", { "data-label": "Obat" });
+        var td = el("td", { "data-label": "Obat", "data-csv": obatE ? (obatE.kode || "") + "\u001f" + (obatE.nama_utama || "") : "?\u001f" });
         if (!obatE) { td.appendChild(el("span", {}, "?")); return td; }
         var wrap = el("span", { class: "hist-obat-wrap" });
         if (obatE.kode) {
@@ -232,22 +232,22 @@ function renderHistori() {
         var edStr = batchE && batchE.expired_date ? formatED(batchE.expired_date) : "—";
         var sisaBatch = batchE && batchE.stok_sistem != null ? formatAngka(batchE.stok_sistem) : "—";
         var sisaObat = obatE && obatE.stok_sistem != null ? formatAngka(obatE.stok_sistem) : "—";
-        var tdBatch = el("td", { "data-label": "Batch", class: "pudar hist-td-batch" }, batchStr);
+        var tdBatch = el("td", { "data-label": "Batch", "data-csv": batchE ? (batchE.nomor_batch || batchE.no_batch || "") : "", class: "pudar hist-td-batch" }, batchStr);
         tbody.appendChild(el("tr", {}, [
-          el("td", { "data-label": "Tgl", class: "pudar hist-td-tgl" }, formatTglPendek(m.tanggal)),
+          el("td", { "data-label": "Tgl", "data-csv": csvTgl(m.tanggal), class: "pudar hist-td-tgl" }, formatTglPendek(m.tanggal)),
           el("td", { "data-label": "Unit", class: "pudar hist-td-unit" }, unitE.nama || "?"),
           buatTdObat(obatE),
           tdBatch,
-          el("td", { "data-label": "ED", class: "pudar hist-td-ed" }, edStr),
+          el("td", { "data-label": "ED", "data-csv": batchE ? csvED(batchE.expired_date) : "", class: "pudar hist-td-ed" }, edStr),
           tdMasuk,
           tdKeluar,
-          el("td", { "data-label": "Sisa batch", class: "n pudar" }, sisaBatch),
-          el("td", { "data-label": "Sisa Stok", class: "n" }, sisaObat),
+          el("td", { "data-label": "Sisa batch", "data-csv": batchE && batchE.stok_sistem != null ? String(batchE.stok_sistem) : "", class: "n pudar" }, sisaBatch),
+          el("td", { "data-label": "Sisa Stok", "data-csv": obatE && obatE.stok_sistem != null ? String(obatE.stok_sistem) : "", class: "n" }, sisaObat),
           buatTdAksi(m.keterangan)
         ]));
       } else {
         // Mode list (ringkas): deteksi jenis dari item, hanya tampilkan kolom Jumlah
-        var tdJumlah = el("td", { "data-label": "Jumlah", class: "n" });
+        var tdJumlah = el("td", { "data-label": "Jumlah", "data-csv": String(m.jumlah), class: "n" });
         if (jenisMasuk) {
           tdJumlah.appendChild(el("span", { class: "hist-masuk" }, formatAngka(m.jumlah)));
         } else {
@@ -255,11 +255,11 @@ function renderHistori() {
         }
         var batchListStr = batchE ? (batchE.nomor_batch || "—") : "—";
         var edListStr = batchE && batchE.expired_date ? formatED(batchE.expired_date) : "—";
-        var tdBatchList = el("td", { "data-label": "Batch", class: "pudar hist-td-batch" }, batchListStr);
+        var tdBatchList = el("td", { "data-label": "Batch", "data-csv": batchE ? (batchE.nomor_batch || "") : "", class: "pudar hist-td-batch" }, batchListStr);
         tbody.appendChild(el("tr", {}, [
           buatTdObat(obatE),
           tdBatchList,
-          el("td", { "data-label": "ED", class: "pudar hist-td-ed" }, edListStr),
+          el("td", { "data-label": "ED", "data-csv": batchE ? csvED(batchE.expired_date) : "", class: "pudar hist-td-ed" }, edListStr),
           tdJumlah,
           buatTdAksi(m.keterangan)
         ]));
@@ -269,7 +269,7 @@ function renderHistori() {
     if (modeDetail) {
       return el("table", { class: "tabel hist-tabel hist-tabel-border hist-tabel-penuh" }, [
         el("thead", {}, [el("tr", {}, [
-          el("th", { class: "hist-td-tgl" }, "Tgl"), el("th", { class: "hist-td-unit" }, "Unit"), el("th", { class: "hist-th-obat" }, "Obat"),
+          el("th", { class: "hist-td-tgl" }, "Tgl"), el("th", { class: "hist-td-unit" }, "Unit"), el("th", { class: "hist-th-obat", "data-csv-judul": "Kode\u001fObat" }, "Obat"),
           el("th", { class: "hist-td-batch" }, "Batch"), el("th", { class: "hist-td-ed" }, "ED"),
           el("th", { class: "n" }, "Masuk"), el("th", { class: "n" }, "Keluar"),
           el("th", { class: "n" }, "Sisa\nbatch"),
@@ -281,7 +281,7 @@ function renderHistori() {
     } else {
       return el("table", { class: "tabel hist-tabel hist-tabel-border" }, [
         el("thead", {}, [el("tr", {}, [
-          el("th", { class: "hist-th-obat" }, "Obat"), el("th", {}, "Batch"), el("th", {}, "ED"),
+          el("th", { class: "hist-th-obat", "data-csv-judul": "Kode\u001fObat" }, "Obat"), el("th", {}, "Batch"), el("th", {}, "ED"),
           el("th", { class: "n" }, "Jumlah"),
           el("th", { class: "hist-th-aksi" }, "Actions")
         ])]),

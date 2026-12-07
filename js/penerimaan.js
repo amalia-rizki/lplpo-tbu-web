@@ -568,9 +568,9 @@ function tampilRingkasan(area, hasilList, obatList, state) {
   });
 
   var kolom = [
-    { judul: "Nama obat", utama: true, isi: function (r) { return r.obat.nama_utama || "-"; } },
+    { judul: "Nama obat", utama: true, csv: { judul: ["Kode", "Nama obat"], nilai: function (r) { return [r.obat.kode || "", r.obat.nama_utama || ""]; } }, isi: function (r) { return r.obat.nama_utama || "-"; } },
     { judul: "Kategori", isi: function (r) { return lencanaKategori(r.obat.expand && r.obat.expand.kategori); } },
-    { judul: "Jumlah", angka: true, isi: function (r) { return formatAngka(r.jumlah) + " " + (r.obat.satuan || ""); } }
+    { judul: "Jumlah", angka: true, csv: { judul: ["Jumlah", "Satuan"], nilai: function (r) { return [String(r.jumlah), r.obat.satuan || ""]; } }, isi: function (r) { return formatAngka(r.jumlah) + " " + (r.obat.satuan || ""); } }
   ];
   area.appendChild(el("div", { class: "daftar" }, [buatTabel(kolom, hasilList)]));
 

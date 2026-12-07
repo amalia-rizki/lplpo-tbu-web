@@ -106,16 +106,17 @@ function muatDashboardExpired(area) {
         return;
       }
       var kolom = [
-        { judul: "Nama obat", utama: true, isi: function (b) { return (b.expand && b.expand.obat && b.expand.obat.nama_utama) || b.obat; } },
-        { judul: "Batch", isi: function (b) { return b.nomor_batch || "(tanpa batch)"; } },
-        { judul: "ED", isi: function (b) { return formatED(b.expired_date); } },
-        { judul: "Bulan tersisa", angka: true, isi: function (b) {
+        { judul: "Nama obat", utama: true, isi: function (b) { return (b.expand && b.expand.obat && b.expand.obat.nama_utama) || b.obat; },
+          csv: { judul: ["Kode", "Nama obat"], nilai: function (b) { var o = (b.expand && b.expand.obat) || {}; return [o.kode || "", o.nama_utama || b.obat]; } } },
+        { judul: "Batch", isi: function (b) { return b.nomor_batch || "(tanpa batch)"; }, csv: { judul: ["Batch"], nilai: function (b) { return [b.nomor_batch || ""]; } } },
+        { judul: "ED", isi: function (b) { return formatED(b.expired_date); }, csv: { judul: ["ED"], nilai: function (b) { return [csvED(b.expired_date)]; } } },
+        { judul: "Bulan tersisa", angka: true, csv: { judul: ["Sisa bulan"], nilai: function (b) { return [csvSisaBulan(b.expired_date)]; } }, isi: function (b) {
           var sb = selisihBulan(b.expired_date, sekarang);
           if (sb < 0) return el("span", { class: "lencana bahaya" }, "Lewat");
           if (sb === 0) return el("span", { class: "lencana peringatan" }, "Bulan ini");
           return el("span", { class: sb <= 1 ? "lencana peringatan" : "lencana netral" }, sb + " bln");
         }},
-        { judul: "Stok", angka: true, isi: function (b) { return formatAngka(b.stok_sistem); } }
+        { judul: "Stok", angka: true, isi: function (b) { return formatAngka(b.stok_sistem); }, csv: { judul: ["Stok"], nilai: function (b) { return [String(b.stok_sistem)]; } } }
       ];
       areaHasil.appendChild(buatTabel(kolom, d.items));
     }, function (err) {

@@ -169,7 +169,7 @@ function renderStokPerObat(area) {
         { judul: "Kode", isi: function (o) { return el("span", { class: "pudar" }, o.kode || ""); } },
         { judul: "Obat", utama: true, isi: function (o) { return o.nama_utama || o.id; } },
         { judul: "Kategori", isi: function (o) { return lencanaKategori(o.expand && o.expand.kategori); } },
-        { judul: "Stok", angka: true, isi: function (o) {
+        { judul: "Stok", angka: true, csv: { judul: ["Stok", "Satuan"], nilai: function (o) { return [String(stokDari(o)), o.satuan || ""]; } }, isi: function (o) {
           var s = stokDari(o);
           return el("span", { class: s < 0 ? "ks-negatif" : "" }, formatAngka(s) + " " + (o.satuan || ""));
         } }
@@ -260,13 +260,13 @@ function renderStokBatch(area) {
         return;
       }
       var kolom = [
-        { judul: "Obat", utama: true, isi: function (b) {
+        { judul: "Obat", utama: true, csv: { judul: ["Kode", "Obat"], nilai: function (b) { var o = obatDari(b); return [o.kode || "", o.nama_utama || ""]; } }, isi: function (b) {
           var o = obatDari(b);
           return el("span", {}, [o.nama_utama || "?", el("span", { class: "pudar" }, o.kode ? " · " + o.kode : "")]);
         } },
-        { judul: "Batch", isi: function (b) { return (b.nomor_batch || "").trim() || "(tanpa nomor)"; } },
-        { judul: "ED", isi: function (b) { return lencanaED(b.expired_date); } },
-        { judul: "Stok", angka: true, isi: function (b) {
+        { judul: "Batch", isi: function (b) { return (b.nomor_batch || "").trim() || "(tanpa nomor)"; }, csv: { judul: ["Batch"], nilai: function (b) { return [(b.nomor_batch || "").trim()]; } } },
+        { judul: "ED", isi: function (b) { return lencanaED(b.expired_date); }, csv: { judul: ["ED", "Sisa bulan"], nilai: function (b) { return [csvED(b.expired_date), csvSisaBulan(b.expired_date)]; } } },
+        { judul: "Stok", angka: true, csv: { judul: ["Stok", "Satuan"], nilai: function (b) { return [String(stokDari(b)), obatDari(b).satuan || ""]; } }, isi: function (b) {
           var s = stokDari(b);
           return el("span", { class: s < 0 ? "ks-negatif" : "" }, formatAngka(s) + " " + (obatDari(b).satuan || ""));
         } },

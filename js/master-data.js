@@ -300,7 +300,7 @@ function tinjauObat(area) {
       { judul: "Nama obat", utama: true, isi: function (o) { return o.nama_utama; } },
       { judul: "Kode", isi: function (o) { return o.kode; } },
       { judul: "Kategori", isi: function (o) { return lencanaKategori(o.expand && o.expand.kategori); } },
-      { judul: "Mutasi terakhir", isi: function (o) {
+      { judul: "Mutasi terakhir", csv: { judul: ["Mutasi terakhir"], nilai: function (o) { return [csvTgl(data.terakhir[o.id])]; } }, isi: function (o) {
         var t = data.terakhir[o.id];
         return t ? formatTglPendek(t) : "Belum pernah";
       } },

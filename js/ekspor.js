@@ -17,13 +17,13 @@ function ambilPermintaanCsv() {
     if (!kv) return;
     var p = kv.split("=");
     var k = decodeURIComponent(p[0]);
-    if (k === "csv" || k === "sep") qp[k] = decodeURIComponent(p[1] || "");
+    if (k === "csv" || k === "sep" || k === "mentah") qp[k] = decodeURIComponent(p[1] || "");
     else sisa.push(kv);
   });
   if (qp.csv === undefined) return null;
   var baru = h.slice(0, i) + (sisa.length ? "?" + sisa.join("&") : "");
   try { history.replaceState(null, "", location.pathname + location.search + baru); } catch (e) {}
-  return { nama: qp.csv || "1", sep: qp.sep === "," ? "," : ";" };
+  return { nama: qp.csv || "1", sep: qp.sep === "," ? "," : ";", mentah: qp.mentah === "1" };
 }
 
 function teksSelCsv(td) {
@@ -79,7 +79,7 @@ function daftarTabelHalaman() {
 }
 
 // Satu sel boleh menghasilkan beberapa kolom: <th data-csv-judul="Batch\u001fED"> dan <td data-csv="no\u001ftgl">.
-function tabelKeCsv(tabel, sep) {
+function tabelKeCsv(tabel, sep, mentah) {
   var baris = [];
   [].forEach.call(tabel.rows, function (tr) {
     var sel = [];
@@ -97,12 +97,20 @@ function tabelKeCsv(tabel, sep) {
     var kosong = baris.slice(1).every(function (b) { return !b[i]; });
     if (!j || /^(aksi|ubah|hapus|edit)$/i.test(j) || kosong) buang[i] = true;
   });
+  // Nomor batch yang hanya angka (atau mirip 1E5) dipaksa jadi teks di Excel supaya nol di depan tidak hilang: ="0123".
+  // Tambahkan &mentah=1 di alamat untuk teks apa adanya (mis. untuk PowerQuery).
+  var kolomBatch = {};
+  judul.forEach(function (j, i) { if (/^(no\.? ?)?batch$/i.test(j)) kolomBatch[i] = true; });
+  var lindungi = function (v, i) {
+    return (!mentah && kolomBatch[i] && /^(\d+|\d+e\d+)$/i.test(v)) ? '="' + v + '"' : v;
+  };
   var kutip = function (v) {
     v = String(v === undefined ? "" : v);
     return (v.indexOf(sep) >= 0 || /["\r\n]/.test(v)) ? '"' + v.replace(/"/g, '""') + '"' : v;
   };
   return baris.map(function (b) {
-    return b.filter(function (_, i) { return !buang[i]; }).map(kutip).join(sep);
+    return b.map(function (v, i) { return b === baris[0] ? v : lindungi(v, i); })
+      .filter(function (_, i) { return !buang[i]; }).map(kutip).join(sep);
   }).join("\r\n");
 }
 
@@ -145,7 +153,7 @@ function jalankanEkspor(opsi, idHalaman) {
     }
     var tgl = new Date();
     var stempel = tgl.getFullYear() + "-" + String(tgl.getMonth() + 1).padStart(2, "0") + "-" + String(tgl.getDate()).padStart(2, "0");
-    unduhCsv(tabelKeCsv(pilih.tabel, opsi.sep), idHalaman + "-" + stempel + ".csv");
+    unduhCsv(tabelKeCsv(pilih.tabel, opsi.sep, opsi.mentah), idHalaman + "-" + stempel + ".csv");
   }
   function tunda() {
     clearTimeout(diam);

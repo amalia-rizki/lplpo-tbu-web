@@ -54,16 +54,22 @@ function tanganiGalat(err, ulang, tempat) {
 
 // Tabel kartu stok. Di HP, tiap baris otomatis menjadi kartu (lihat tema.css).
 // kolom: [{ judul, utama (kolom nama, tanpa label di HP), angka (rata kanan), isi: function(baris) }]
+// Kolom boleh punya csv: { judul: ["Kode", "Obat"], nilai: function (baris) { return [kode, nama]; } }
+// → dipakai ekspor CSV (js/ekspor.js) untuk memecah satu kolom layar jadi beberapa kolom bernilai mentah.
 function buatTabel(kolom, baris) {
   var kepala = el("thead", {}, [
     el("tr", {}, kolom.map(function (k) {
-      return el("th", { class: k.angka ? "n" : "" }, k.judul);
+      var attr = { class: k.angka ? "n" : "" };
+      if (k.csv) attr["data-csv-judul"] = k.csv.judul.join("\u001f");
+      return el("th", attr, k.judul);
     }))
   ]);
   var badan = el("tbody", {}, baris.map(function (b) {
     return el("tr", {}, kolom.map(function (k) {
       var kelas = (k.angka ? "n " : "") + (k.utama ? "utama" : "");
-      return el("td", { class: kelas.trim(), "data-label": k.utama ? "" : k.judul }, k.isi(b));
+      var attr = { class: kelas.trim(), "data-label": k.utama ? "" : k.judul };
+      if (k.csv) attr["data-csv"] = k.csv.nilai(b).join("\u001f");
+      return el("td", attr, k.isi(b));
     }));
   }));
   return el("div", { class: "tabel-gulir" }, [el("table", { class: "kartu" }, [kepala, badan])]);
@@ -592,6 +598,11 @@ function formatTglPanjang(tgl) {
 }
 
 // Format tanggal ED: "Jan 2026" atau "-"
+// Nilai mentah untuk CSV: ED "YYYY-MM" dan sisa bulan sampai ED (negatif = sudah lewat)
+function csvED(tgl) { return tgl ? String(tgl).slice(0, 7) : ""; }
+function csvSisaBulan(tgl) { return tgl ? String(selisihBulan(tgl, new Date())) : ""; }
+function csvTgl(tgl) { return tgl ? String(tgl).slice(0, 10) : ""; }
+
 function formatED(tgl) {
   if (!tgl) return "-";
   var d = new Date(tgl);
