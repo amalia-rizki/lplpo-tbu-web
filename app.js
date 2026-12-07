@@ -49,6 +49,8 @@ function halamanAktif() {
   return { h: h, sub: sub };
 }
 
+var hashTerakhirDirender = null; // alamat (tanpa ?csv) yang halamannya sedang tampil
+
 function tampilkanHalaman() {
   var aktif = halamanAktif();
   var h = aktif.h;
@@ -58,6 +60,13 @@ function tampilkanHalaman() {
   });
   document.title = h.judul + " | LPLPO TBU";
   var permintaanCsv = ambilPermintaanCsv(); // ?csv=... dibuang dari alamat sebelum render
+  // Bila hanya ?csv ditambahkan ke alamat halaman yang sedang tampil, jangan render ulang:
+  // keadaan layar (mode, tab, filter, ringkasan setelah simpan) dipertahankan dan tabelnya langsung diekspor.
+  if (permintaanCsv && location.hash === hashTerakhirDirender) {
+    jalankanEkspor(permintaanCsv, h.id);
+    return;
+  }
+  hashTerakhirDirender = location.hash;
   aktif = halamanAktif();
   h = aktif.h;
   h.render(aktif.sub);
