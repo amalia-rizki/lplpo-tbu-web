@@ -57,7 +57,11 @@ function tampilkanHalaman() {
     else a.removeAttribute("aria-current");
   });
   document.title = h.judul + " | LPLPO TBU";
+  var permintaanCsv = ambilPermintaanCsv(); // ?csv=... dibuang dari alamat sebelum render
+  aktif = halamanAktif();
+  h = aktif.h;
   h.render(aktif.sub);
+  if (permintaanCsv) jalankanEkspor(permintaanCsv, h.id);
   window.scrollTo(0, 0);
   var h1 = isi.querySelector("h1");
   if (h1) h1.focus();

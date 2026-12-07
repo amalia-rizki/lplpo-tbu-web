@@ -1,0 +1,151 @@
+// Ekspor CSV lewat URL ("pintu belakang"): tambahkan ?csv=1 di belakang alamat halaman,
+// mis. #/stok/obat/<id>?csv=1 . Tidak ada tombol di layar.
+//   csv=1 / csv=2 ...  tabel ke-1, ke-2 ... di halaman (urutan dari atas)
+//   csv=daftar         tampilkan daftar tabel yang tersedia
+//   csv=<teks>         tabel yang judulnya memuat teks itu (mis. csv=transaksi)
+//   &sep=,             pemisah koma (bawaan titik koma, cocok untuk Excel Indonesia)
+// Isi yang diekspor = tabel yang sedang tampil di halaman (tab/filter aktif ikut).
+
+// Dibaca dan dibuang dari alamat SEBELUM halaman dirender, supaya halaman tidak ikut membaca parameter ini
+// dan refresh tidak mengunduh ulang.
+function ambilPermintaanCsv() {
+  var h = location.hash || "";
+  var i = h.indexOf("?");
+  if (i < 0) return null;
+  var qp = {}, sisa = [];
+  h.slice(i + 1).split("&").forEach(function (kv) {
+    if (!kv) return;
+    var p = kv.split("=");
+    var k = decodeURIComponent(p[0]);
+    if (k === "csv" || k === "sep") qp[k] = decodeURIComponent(p[1] || "");
+    else sisa.push(kv);
+  });
+  if (qp.csv === undefined) return null;
+  var baru = h.slice(0, i) + (sisa.length ? "?" + sisa.join("&") : "");
+  try { history.replaceState(null, "", location.pathname + location.search + baru); } catch (e) {}
+  return { nama: qp.csv || "1", sep: qp.sep === "," ? "," : ";" };
+}
+
+function teksSelCsv(td) {
+  if (td.hasAttribute("data-csv")) return td.getAttribute("data-csv");
+  var salin = td.cloneNode(true);
+  var teksTombol = [].map.call(salin.querySelectorAll("button"), function (x) { return x.textContent.trim(); })
+    .filter(function (x) { return x && !/^(ubah|hapus|edit|[✎✏🗑×✕✖\uFE0F\s]+)$/i.test(x); }).join(" ");
+  [].forEach.call(salin.querySelectorAll("button, .sembunyi-csv"), function (x) { x.remove(); });
+  [].forEach.call(salin.querySelectorAll("input, select, textarea"), function (x) {
+    var v = x.tagName === "SELECT" ? (x.options[x.selectedIndex] ? x.options[x.selectedIndex].textContent : "") : x.value;
+    x.parentNode.replaceChild(document.createTextNode(v || ""), x);
+  });
+  var t = salin.textContent.replace(/\s+/g, " ").trim();
+  if (!t) t = teksTombol.replace(/^[✓✗●◆○\s]+/, ""); // mis. tombol status Aktif/Nonaktif
+  // Angka berformat Indonesia (1.234 atau 1.234,5) → angka polos (1234 / 1234.5)
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t) || /^-?\d+,\d+$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
+  return t;
+}
+
+function namaTabelCsv(tabel, no) {
+  var cap = tabel.querySelector("caption");
+  if (cap && cap.textContent.trim()) return cap.textContent.trim();
+  var a = tabel.getAttribute("aria-label");
+  if (a) return a;
+  // judul terdekat di atas tabel (h2/h3/h4) di dalam halaman
+  var n = tabel;
+  while (n && n.id !== "isi") {
+    var s = n.previousElementSibling;
+    while (s) {
+      if (/^H[2-4]$/.test(s.tagName)) return s.textContent.trim();
+      var hd = s.querySelector && s.querySelector("h2, h3, h4");
+      if (hd) return hd.textContent.trim();
+      s = s.previousElementSibling;
+    }
+    n = n.parentNode;
+  }
+  return "tabel " + no;
+}
+
+function daftarTabelHalaman() {
+  var hasil = [];
+  [].forEach.call(isi.querySelectorAll("table"), function (t) {
+    if (!t.offsetParent) return;                       // tersembunyi
+    if (!t.querySelector("tbody tr, tr + tr")) return; // kosong
+    hasil.push({ tabel: t, nama: namaTabelCsv(t, hasil.length + 1) });
+  });
+  return hasil;
+}
+
+function tabelKeCsv(tabel, sep) {
+  var baris = [];
+  [].forEach.call(tabel.rows, function (tr) {
+    var sel = [];
+    [].forEach.call(tr.cells, function (c) {
+      var v = c.tagName === "TH" ? c.textContent.replace(/\s+/g, " ").trim() : teksSelCsv(c);
+      sel.push(v);
+      for (var k = 1; k < (c.colSpan || 1); k++) sel.push("");
+    });
+    baris.push(sel);
+  });
+  if (!baris.length) return "";
+  // buang kolom aksi (judul kosong / Aksi / Ubah / Hapus)
+  var judul = baris[0], buang = {};
+  judul.forEach(function (j, i) { if (!j || /^(aksi|ubah|hapus|edit)$/i.test(j)) buang[i] = true; });
+  var kutip = function (v) {
+    v = String(v === undefined ? "" : v);
+    return (v.indexOf(sep) >= 0 || /["\r\n]/.test(v)) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  };
+  return baris.map(function (b) {
+    return b.filter(function (_, i) { return !buang[i]; }).map(kutip).join(sep);
+  }).join("\r\n");
+}
+
+function unduhCsv(isiCsv, namaFile) {
+  var blob = new Blob(["﻿" + isiCsv], { type: "text/csv;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = namaFile;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function pesanCsv(teks, galat) {
+  var p = el("p", { class: "pesan" + (galat ? " galat" : ""), role: "status" }, teks);
+  isi.insertBefore(p, isi.firstChild);
+  setTimeout(function () { if (p.parentNode) p.remove(); }, 12000);
+}
+
+// Tunggu sampai halaman selesai dirender (tidak ada perubahan 700 md dan ada minimal satu tabel), lalu ekspor.
+function jalankanEkspor(opsi, idHalaman) {
+  var diam = null, selesai = false, pengamat;
+  function kerja() {
+    if (selesai) return;
+    selesai = true;
+    if (pengamat) pengamat.disconnect();
+    var daftar = daftarTabelHalaman();
+    if (opsi.nama === "daftar") {
+      pesanCsv(daftar.length
+        ? "Tabel di halaman ini: " + daftar.map(function (d, i) { return (i + 1) + " = " + d.nama; }).join("; ") + ". Pakai ?csv=nomor atau ?csv=teks-judul."
+        : "Tidak ada tabel di halaman ini.");
+      return;
+    }
+    var pilih = null;
+    if (/^\d+$/.test(opsi.nama)) pilih = daftar[parseInt(opsi.nama, 10) - 1];
+    else pilih = daftar.filter(function (d) { return d.nama.toLowerCase().indexOf(opsi.nama.toLowerCase()) >= 0; })[0];
+    if (!pilih) {
+      pesanCsv("Tabel \"" + opsi.nama + "\" tidak ditemukan. Coba ?csv=daftar.", true);
+      return;
+    }
+    var tgl = new Date();
+    var stempel = tgl.getFullYear() + "-" + String(tgl.getMonth() + 1).padStart(2, "0") + "-" + String(tgl.getDate()).padStart(2, "0");
+    unduhCsv(tabelKeCsv(pilih.tabel, opsi.sep), idHalaman + "-" + stempel + ".csv");
+  }
+  function tunda() {
+    clearTimeout(diam);
+    diam = setTimeout(function () {
+      if (daftarTabelHalaman().length || opsi.nama === "daftar") kerja(); else tunda();
+    }, 700);
+  }
+  pengamat = new MutationObserver(tunda);
+  pengamat.observe(isi, { childList: true, subtree: true, characterData: true });
+  tunda();
+  setTimeout(kerja, 20000); // batas waktu
+}
