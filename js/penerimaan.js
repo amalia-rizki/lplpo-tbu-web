@@ -45,7 +45,7 @@ function renderPenerimaan() {
       }))
     );
     if (state.unitId) pilUnit.value = state.unitId;
-    var tglObj = buatInputTanggal(state.tanggal, function (iso) { state.tanggal = iso; }, { kelas: "pnr-tgl", label: "Tanggal penerimaan" });
+    var tglObj = buatInputTanggal(state.tanggal, function (iso) { state.tanggal = iso; }, { kelas: "pnr-tgl", label: "Tanggal penerimaan", id: "pnr-tgl" });
     var inpTgl = tglObj.el;
     pilUnit.addEventListener("change", function () { state.unitId = pilUnit.value; });
 

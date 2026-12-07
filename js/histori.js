@@ -106,7 +106,7 @@ function renderHistori() {
 
     var pesan = el("p", { class: "pesan", hidden: true });
 
-    var tglObj = buatInputTanggal(m.tanggal, function () {}, { label: "Tanggal" });
+    var tglObj = buatInputTanggal(m.tanggal, function () {}, { label: "Tanggal", id: "med-tgl" });
     var inpJumlah = el("input", { type: "number", id: "med-jumlah", class: "mob-inp", min: "1", step: "1", value: String(m.jumlah), inputmode: "numeric" });
     var inpKet = el("input", { type: "text", id: "med-ket", class: "mob-inp", value: m.keterangan || "", placeholder: "Keterangan (opsional)" });
 

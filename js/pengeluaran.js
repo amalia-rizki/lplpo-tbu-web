@@ -63,7 +63,7 @@ function renderPengeluaran() {
       }))
     );
     if (state.unitId) pilUnit.value = state.unitId;
-    var tglObj = buatInputTanggal(state.tanggal, function (iso) { state.tanggal = iso; }, { kelas: "pnr-tgl", label: "Tanggal pengeluaran" });
+    var tglObj = buatInputTanggal(state.tanggal, function (iso) { state.tanggal = iso; }, { kelas: "pnr-tgl", label: "Tanggal pengeluaran", id: "pgl-tgl" });
     var inpTgl = tglObj.el;
     pilUnit.addEventListener("change", function () { state.unitId = pilUnit.value; });
 
@@ -222,7 +222,7 @@ function renderPengeluaranDariPermintaan(area, unitList, obatList, permintaanIte
       return el("option", { value: u.id }, u.nama);
     }))
   );
-  var tglObj = buatInputTanggal(state.tanggal, function (iso) { state.tanggal = iso; }, { kelas: "pnr-tgl", label: "Tanggal pengeluaran" });
+  var tglObj = buatInputTanggal(state.tanggal, function (iso) { state.tanggal = iso; }, { kelas: "pnr-tgl", label: "Tanggal pengeluaran", id: "pgl-tgl" });
   var inpTgl = tglObj.el;
   pilUnit.addEventListener("change", function () { state.unitId = pilUnit.value; });
 

@@ -126,6 +126,7 @@ function buatInputTanggal(nilaiAwal, onChange, opts) {
 
   var iDD = el("input", { type: "text", class: "tgl-dd", maxlength: "2", inputmode: "numeric",
     placeholder: "dd", "aria-label": "Tanggal", size: "2", autocomplete: "off" });
+  if (opts.id) iDD.id = opts.id; // agar <label for> menunjuk ke kolom pertama (dd)
   var iMM = el("input", { type: "text", class: "tgl-mm", maxlength: "2", inputmode: "numeric",
     placeholder: "mm", "aria-label": "Bulan", size: "2", autocomplete: "off" });
   var iYY = el("input", { type: "text", class: "tgl-yy", maxlength: "4", inputmode: "numeric",
