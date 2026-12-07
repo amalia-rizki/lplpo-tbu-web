@@ -17,13 +17,13 @@ function ambilPermintaanCsv() {
     if (!kv) return;
     var p = kv.split("=");
     var k = decodeURIComponent(p[0]);
-    if (k === "csv" || k === "sep" || k === "mentah") qp[k] = decodeURIComponent(p[1] || "");
+    if (k === "csv" || k === "sep" || k === "mentah" || k === "dari" || k === "sampai") qp[k] = decodeURIComponent(p[1] || "");
     else sisa.push(kv);
   });
   if (qp.csv === undefined) return null;
   var baru = h.slice(0, i) + (sisa.length ? "?" + sisa.join("&") : "");
   try { history.replaceState(null, "", location.pathname + location.search + baru); } catch (e) {}
-  return { nama: qp.csv || "1", sep: qp.sep === "," ? "," : ";", mentah: qp.mentah === "1" };
+  return { nama: qp.csv || "1", sep: qp.sep === "," ? "," : ";", mentah: qp.mentah === "1", dari: qp.dari || "", sampai: qp.sampai || "" };
 }
 
 function teksSelCsv(td) {
@@ -130,8 +130,71 @@ function pesanCsv(teks, galat) {
   setTimeout(function () { if (p.parentNode) p.remove(); }, 12000);
 }
 
+// ---------- ?csv=semua : ekspor SELURUH data dari server (bukan isi layar) ----------
+//   #/histori?csv=semua                      semua mutasi (boleh &dari=2026-01-01&sampai=2026-12-31)
+//   #/stok?csv=semua                         semua batch beserta obatnya
+// Tidak bergantung filter/mode/tab di layar dan tidak dibatasi jumlah baris yang tampil.
+function lindungiBatch(v, mentah) { return (!mentah && /^(\d+|\d+e\d+)$/i.test(v)) ? '="' + v + '"' : v; }
+
+function barisKeCsv(judul, baris, sep) {
+  var kutip = function (v) {
+    v = String(v === undefined || v === null ? "" : v);
+    return (v.indexOf(sep) >= 0 || /["\r\n]/.test(v)) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  };
+  return [judul].concat(baris).map(function (b) { return b.map(kutip).join(sep); }).join("\r\n");
+}
+
+function eksporSemuaData(opsi, idHalaman) {
+  var tgl = new Date();
+  var stempel = tgl.getFullYear() + "-" + String(tgl.getMonth() + 1).padStart(2, "0") + "-" + String(tgl.getDate()).padStart(2, "0");
+  var sep = opsi.sep;
+  var tugas;
+  if (idHalaman === "histori") {
+    var f = [];
+    if (opsi.dari) f.push('tanggal >= "' + opsi.dari.replace(/["\\]/g, "") + '"');
+    if (opsi.sampai) f.push('tanggal <= "' + opsi.sampai.replace(/["\\]/g, "") + '"');
+    tugas = {
+      nama: "mutasi",
+      ambil: function () {
+        return fetchSemua("mutasi", { sort: "tanggal,created", filter: f.join(" && "), expand: "obat,unit,batch,obat.kategori" });
+      },
+      judul: ["Tanggal", "Jenis", "Unit", "Kode obat", "Obat", "Kategori", "Satuan", "Batch", "ED", "Masuk", "Keluar", "Keterangan", "ID"],
+      baris: function (m) {
+        var x = m.expand || {}, o = x.obat || {}, u = x.unit || {}, b = x.batch || {}, k = (o.expand && o.expand.kategori) || {};
+        var masuk = m.jenis === "masuk";
+        return [csvTgl(m.tanggal), m.jenis || "", u.nama || "", o.kode || "", o.nama_utama || "", k.kode || "", o.satuan || "",
+          lindungiBatch(b.nomor_batch || "", opsi.mentah), csvED(b.expired_date),
+          masuk ? m.jumlah : "", masuk ? "" : m.jumlah, m.keterangan || "", m.id];
+      }
+    };
+  } else if (idHalaman === "stok") {
+    tugas = {
+      nama: "batch",
+      ambil: function () { return fetchSemua("batch", { sort: "created", expand: "obat,obat.kategori" }); },
+      judul: ["Kode obat", "Obat", "Kategori", "Satuan", "Batch", "ED", "Sisa bulan", "Stok batch", "ID"],
+      baris: function (b) {
+        var o = (b.expand && b.expand.obat) || {}, k = (o.expand && o.expand.kategori) || {};
+        return [o.kode || "", o.nama_utama || "", k.kode || "", o.satuan || "",
+          lindungiBatch((b.nomor_batch || "").trim(), opsi.mentah), csvED(b.expired_date), csvSisaBulan(b.expired_date), b.stok_sistem, b.id];
+      }
+    };
+  } else {
+    pesanCsv("?csv=semua hanya tersedia di halaman Histori (semua mutasi) dan Stok (semua batch).", true);
+    return;
+  }
+  pesanCsv("Mengambil semua " + tugas.nama + " dari server...");
+  tugas.ambil().then(function (items) {
+    var baris = items.map(tugas.baris);
+    unduhCsv(barisKeCsv(tugas.judul, baris, sep), tugas.nama + "-semua-" + stempel + ".csv");
+    pesanCsv(formatAngka(items.length) + " " + tugas.nama + " diekspor.");
+  }, function (err) {
+    pesanCsv("Gagal mengambil data: " + ((err && (err.pesan || err.message)) || "kesalahan tidak diketahui"), true);
+  });
+}
+
 // Tunggu sampai halaman selesai dirender (tidak ada perubahan 700 md dan ada minimal satu tabel), lalu ekspor.
 function jalankanEkspor(opsi, idHalaman) {
+  if (opsi.nama === "semua") { eksporSemuaData(opsi, idHalaman); return; }
   var diam = null, selesai = false, pengamat;
   function kerja() {
     if (selesai) return;
