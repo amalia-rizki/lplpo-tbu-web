@@ -202,14 +202,28 @@ function buatInputTanggal(nilaiAwal, onChange, opts) {
 
   // Input date tersembunyi untuk native picker
   var inpNative = el("input", { type: "date", class: "tgl-inp-native", tabindex: "-1", "aria-hidden": "true" });
+  // Pemilih BULAN (untuk ED): dipakai bila opts.pilihBulan() bernilai true, mis. saat kolom tanggal disembunyikan.
+  var inpNativeBulan = el("input", { type: "month", class: "tgl-inp-native", tabindex: "-1", "aria-hidden": "true" });
   tombolKal.addEventListener("click", function () {
-    inpNative.focus();
-    try { inpNative.showPicker(); } catch(e) { inpNative.click(); }
+    var modeBulan = !!(opts.pilihBulan && opts.pilihBulan());
+    var target = modeBulan ? inpNativeBulan : inpNative;
+    if (modeBulan) {
+      var mm = iMM.value.trim().padStart(2, "0"), yy = iYY.value.trim();
+      if (yy.length === 2) yy = "20" + yy;
+      inpNativeBulan.value = (/^(0[1-9]|1[0-2])$/.test(mm) && /^\d{4}$/.test(yy)) ? yy + "-" + mm : "";
+    }
+    target.focus();
+    try { target.showPicker(); } catch(e) { target.click(); }
   });
   inpNative.addEventListener("change", function () {
     if (inpNative.value) { setValue(inpNative.value); emit(); }
   });
+  inpNativeBulan.addEventListener("change", function () {
+    var p = inpNativeBulan.value.split("-");
+    if (p.length === 2) { iYY.value = p[0]; iMM.value = p[1]; emit(); }
+  });
 
+  wrap.appendChild(inpNativeBulan);
   wrap.appendChild(inpNative);
   wrap.appendChild(tombolKal);
 

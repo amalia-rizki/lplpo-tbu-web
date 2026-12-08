@@ -213,7 +213,8 @@ function buatBarisItem(b, idx, obatList, refresh) {
 
   // Field batch baru (muncul kalau pilih "+ Batch baru")
   var inpNoBatch = el("input", { type: "text", class: "pnr-inp-sm", placeholder: "No. batch (boleh kosong)", autocomplete: "off", style: "text-transform:uppercase;width:12ch" });
-  var inpED = buatInputTanggal("", function(){}, { kelas: "pnr-inp-sm pnr-inp-ed-tgl", label: "Expired" });
+  var inpED = buatInputTanggal("", function(){}, { kelas: "pnr-inp-sm pnr-inp-ed-tgl", label: "Expired",
+    pilihBulan: function () { return inpEDDd.style.display === "none"; } }); // ikon kalender: pemilih bulan, kecuali "+ tanggal" aktif
   // ED bawaan hanya mm/yyyy (disimpan sebagai akhir bulan). Tombol "+ tanggal" memunculkan kolom dd untuk ED bertanggal.
   var inpEDDd = inpED.el.querySelector(".tgl-dd");
   var sepEDDd = inpED.el.querySelector(".tgl-sep");
