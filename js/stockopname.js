@@ -635,7 +635,7 @@ function tahapHitung(area, soId, lblStatus) {
         tombolBatalEB.addEventListener("click", tutupEditB);
         tombolSimpEB.addEventListener("click", function () {
           var noBaru = inpBatchEdit.value.trim().toUpperCase();
-          var edBaru = inpEDEdit.value ? inpEDEdit.value + "-01" : "";
+          var edBaru = edDariBulan(inpEDEdit.value, b.expired_date);
           indEB.className = "so-ind so-ind-loading";
           LPLPO.ubah("batch", b.id, { nomor_batch: noBaru, expired_date: edBaru }).then(function () {
             b.nomor_batch = noBaru; b.expired_date = edBaru;
@@ -757,7 +757,7 @@ function bukaTambahBatch(areaSO, soId, obatPreset, onSelesai) {
         tombolSimpanBatch.disabled = true;
         tombolSimpanBatch.textContent = "Menyimpan...";
 
-        var edVal = inpED.value ? inpED.value + "-01" : "";
+        var edVal = edAkhirBulan(inpED.value);
 
         LPLPO.buat("batch", {
           obat: obatId,
@@ -815,7 +815,7 @@ function _isiFormTambahBatch(kotak, soId, obat, tutup, onSelesai) {
       pesanForm.className = "pesan galat"; pesanForm.hidden = false; return;
     }
     tombolSimpan.disabled = true; tombolSimpan.textContent = "Menyimpan...";
-    var edVal = inpED.value ? inpED.value + "-01" : "";
+    var edVal = edAkhirBulan(inpED.value);
     LPLPO.buat("batch", {
       obat: obat.id,
       nomor_batch: inpBatch.value.trim(),

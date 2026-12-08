@@ -436,14 +436,20 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
     else if (b.batchId) pilBatch.value = b.batchId;
   }
 
+  var OPSI_LEWAT = "__lewat__";
   muatBatch().then(function (data) {
     tanpaStok = data.tanpa;
     tanpaLain = data.tanpaLain || {};
-    data.batch.forEach(function (bt) {
+    // Batch yang sudah lewat ED disembunyikan (tetap ada di batchMap); opsi paling bawah memunculkannya,
+    // mis. untuk pengeluaran ke unit EXP (pemusnahan).
+    var aktifB = data.batch.filter(function (bt) { return !edLewat(bt.expired_date); });
+    var lewatB = data.batch.filter(function (bt) { return edLewat(bt.expired_date); });
+    function buatOpsiBatch(bt, lewat) {
       var stok = bt.stok_sistem !== undefined && bt.stok_sistem !== null ? bt.stok_sistem : 0;
-      pilBatch.appendChild(el("option", { value: bt.id }, labelBatchKel(bt) + " [stok " + stok + "]"));
-      batchMap[bt.id] = bt;
-    });
+      return el("option", { value: bt.id }, labelBatchKel(bt) + (lewat ? " ⚠ lewat ED" : "") + " [stok " + stok + "]");
+    }
+    data.batch.forEach(function (bt) { batchMap[bt.id] = bt; });
+    aktifB.forEach(function (bt) { pilBatch.appendChild(buatOpsiBatch(bt, false)); });
     pilBatch.appendChild(el("option", { value: OPSI_TANPA_BATCH },
       "Tanpa batch" + (data.tanpa !== null ? " [stok " + data.tanpa + "]" : "")));
     // "Tanpa batch" milik anggota lain kelompok yang masih punya saldo
@@ -452,6 +458,19 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
       pilBatch.appendChild(el("option", { value: OPSI_TB_LAIN + o.id },
         awalanLain(o) + "Tanpa batch [stok " + tanpaLain[o.id] + "]"));
     });
+    // Opsi di paling bawah dropdown
+    function tampilkanLewat() {
+      var awal = pilBatch.options[1] || null; // setelah "— batch —": urutan ED terjaga
+      lewatB.forEach(function (bt) { pilBatch.insertBefore(buatOpsiBatch(bt, true), awal); });
+      var o = pilBatch.querySelector("option[value='" + OPSI_LEWAT + "']"); if (o) o.remove();
+      b._tampilLewat = true;
+    }
+    if (lewatB.length) {
+      pilBatch.appendChild(el("option", { value: OPSI_LEWAT }, "Tampilkan yang sudah lewat ED (" + lewatB.length + ")"));
+      var terpilihLewat = b.batchId && lewatB.some(function (x) { return x.id === b.batchId; });
+      if (b._tampilLewat || terpilihLewat) tampilkanLewat();
+      b._tampilkanLewat = tampilkanLewat;
+    }
 
     // Auto-pilih untuk baris baru: obat tanpa pengelolaan batch → Tanpa batch;
     // selain itu batch FEFO pertama yang belum dipakai baris lain; kalau habis → Tanpa batch
@@ -460,8 +479,8 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
         b.tanpaBatch = true;
       } else {
         var pilih = null;
-        for (var i = 0; i < data.batch.length; i++) {
-          if (!batchTerpakaiLain(data.batch[i].id)) { pilih = data.batch[i]; break; }
+        for (var i = 0; i < aktifB.length; i++) { // FEFO hanya dari batch yang belum lewat ED
+          if (!batchTerpakaiLain(aktifB[i].id)) { pilih = aktifB[i]; break; }
         }
         if (pilih) { b.batchId = pilih.id; b.batchNomor = labelBatch(pilih); b.milikObatId = pemilikBatch(pilih); }
         else b.tanpaBatch = true;
@@ -482,6 +501,11 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
 
   pilBatch.addEventListener("change", function () {
     var v = pilBatch.value;
+    if (v === OPSI_LEWAT) {
+      if (b._tampilkanLewat) b._tampilkanLewat();
+      setPilihan(); // kembalikan pilihan sebelumnya; batch lewat ED kini tersedia di daftar
+      return;
+    }
     if (v === OPSI_TANPA_BATCH) {
       b.tanpaBatch = true; b.batchId = null; b.batchNomor = "Tanpa batch"; b.milikObatId = b.obatId;
     } else if (v.indexOf(OPSI_TB_LAIN) === 0) {
@@ -500,11 +524,8 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
     if (e.key === "Enter") { e.preventDefault(); inpJumlah.focus(); }
   });
 
-  var inpJumlah = el("input", {
-    type: "number", min: "1", step: "1", class: "pnr-inp-jumlah",
-    placeholder: "Jml", inputmode: "numeric", value: b.jumlah || ""
-  });
-  inpJumlah.addEventListener("input", function () { b.jumlah = inpJumlah.value; cekSemua(); });
+  var inpJumlah = el("input", { class: "pnr-inp-jumlah", style: "width:92px", placeholder: "Jml", "aria-label": "Jumlah" });
+  pasangRibuan(inpJumlah, b.jumlah, function (digit) { b.jumlah = digit; cekSemua(); }); // b.jumlah tetap angka bersih
   inpJumlah.addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
       e.preventDefault();

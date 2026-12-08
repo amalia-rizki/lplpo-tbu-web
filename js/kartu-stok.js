@@ -66,7 +66,7 @@ function bukaModalEditBatch(bt, namaObat, onSelesai) {
   function galat(t) { pesan.textContent = t; pesan.className = "pesan galat"; pesan.hidden = false; simpan.disabled = false; simpan.textContent = "Simpan"; }
   simpan.addEventListener("click", function () {
     var no = inpNo.value.trim().toUpperCase();
-    var ed = inpED.value ? inpED.value + "-01" : "";
+    var ed = edDariBulan(inpED.value, bt.expired_date);
     if (!no && !ed) { galat("Isi nomor batch atau ED."); return; }
     simpan.disabled = true; simpan.textContent = "Menyimpan..."; pesan.hidden = true;
     var obatId = bt.obat || bt.daftar_obat;

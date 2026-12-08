@@ -153,11 +153,8 @@ function buatBarisItem(b, idx, obatList, refresh) {
   var labelNama = el("span", { class: "pnr-nama" + (obat.aktif === false ? " pnr-nonaktif" : "") }, labelTeks);
 
   // Jumlah — dideklarasikan lebih awal agar bisa dirujuk dari event batch
-  var inpJumlah = el("input", {
-    type: "number", min: "1", step: "1", class: "pnr-inp-jumlah",
-    placeholder: "Jml", inputmode: "numeric", value: b.jumlah || ""
-  });
-  inpJumlah.addEventListener("input", function () { b.jumlah = inpJumlah.value; });
+  var inpJumlah = el("input", { class: "pnr-inp-jumlah", style: "width:92px", placeholder: "Jml", "aria-label": "Jumlah" });
+  pasangRibuan(inpJumlah, b.jumlah, function (digit) { b.jumlah = digit; }); // b.jumlah tetap angka bersih
   // Enter di jumlah → fokus ke cari obat berikutnya
   inpJumlah.addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
@@ -177,22 +174,37 @@ function buatBarisItem(b, idx, obatList, refresh) {
   pilBatch.appendChild(el("option", { value: "" }, "— batch —"));
   pilBatch.appendChild(el("option", { value: OPSI_TANPA_BATCH }, "Tanpa batch"));
   pilBatch.appendChild(el("option", { value: "__baru__" }, "+ Batch baru"));
+  var OPSI_LEWAT = "__lewat__";
   // Pilihan awal sebelum daftar batch termuat
   if (b._batchBaru) pilBatch.value = "__baru__";
   else if (b.tanpaBatch) pilBatch.value = OPSI_TANPA_BATCH;
 
-  // Muat batch dari server — tampilkan semua batch (termasuk sudah expired untuk penerimaan)
+  // Muat batch dari server. Batch yang sudah lewat ED disembunyikan; opsi "Tampilkan yang sudah lewat ED"
+  // di paling bawah memunculkannya (mis. untuk input data lama).
   daftarSemua("batch", {
     perPage: 200, sort: "expired_date,nomor_batch",
     filter: 'obat = "' + b.obatId + '"'
   }).then(function (db) {
-    // Insert sebelum opsi "Tanpa batch"
     var opsTanpa = pilBatch.querySelector("option[value='" + OPSI_TANPA_BATCH + "']");
-    db.items.forEach(function (bt) {
+    function buatOpsi(bt, lewat) {
       var stok = bt.stok_sistem !== undefined && bt.stok_sistem !== null ? bt.stok_sistem : "?";
-      var opt = el("option", { value: bt.id }, labelBatch(bt) + " [stok " + stok + "]");
-      pilBatch.insertBefore(opt, opsTanpa);
-    });
+      return el("option", { value: bt.id }, labelBatch(bt) + (lewat ? " ⚠ lewat ED" : "") + " [stok " + stok + "]");
+    }
+    var aktifB = db.items.filter(function (bt) { return !edLewat(bt.expired_date); });
+    var lewatB = db.items.filter(function (bt) { return edLewat(bt.expired_date); });
+    aktifB.forEach(function (bt) { pilBatch.insertBefore(buatOpsi(bt, false), opsTanpa); });
+    function tampilkanLewat() {
+      var awal = pilBatch.options[1]; // sebelum opsi batch pertama / "Tanpa batch": urutan ED terjaga
+      lewatB.forEach(function (bt) { pilBatch.insertBefore(buatOpsi(bt, true), awal); });
+      var o = pilBatch.querySelector("option[value='" + OPSI_LEWAT + "']"); if (o) o.remove();
+      b._tampilLewat = true;
+    }
+    if (lewatB.length) {
+      pilBatch.appendChild(el("option", { value: OPSI_LEWAT }, "Tampilkan yang sudah lewat ED (" + lewatB.length + ")"));
+      var terpilihLewat = b.batchId && lewatB.some(function (x) { return x.id === b.batchId; });
+      if (b._tampilLewat || terpilihLewat) tampilkanLewat();
+      b._tampilkanLewat = tampilkanLewat;
+    }
     // Restore pilihan sebelumnya
     if (b.batchId) pilBatch.value = b.batchId;
     else if (b._batchBaru) pilBatch.value = "__baru__";
@@ -202,9 +214,23 @@ function buatBarisItem(b, idx, obatList, refresh) {
   // Field batch baru (muncul kalau pilih "+ Batch baru")
   var inpNoBatch = el("input", { type: "text", class: "pnr-inp-sm", placeholder: "No. batch (boleh kosong)", autocomplete: "off", style: "text-transform:uppercase;width:12ch" });
   var inpED = buatInputTanggal("", function(){}, { kelas: "pnr-inp-sm pnr-inp-ed-tgl", label: "Expired" });
-  // ED hanya mm/yyyy — sembunyikan field dd, tampilkan cuma mm + yyyy
-  inpED.el.querySelector(".tgl-dd").style.display = "none";
-  inpED.el.querySelector(".tgl-sep:first-of-type").style.display = "none";
+  // ED bawaan hanya mm/yyyy (disimpan sebagai akhir bulan). Tombol "+ tanggal" memunculkan kolom dd untuk ED bertanggal.
+  var inpEDDd = inpED.el.querySelector(".tgl-dd");
+  var sepEDDd = inpED.el.querySelector(".tgl-sep");
+  var tombolHariED = el("button", { type: "button", class: "pnr-tombol-hari", title: "Isi tanggal lengkap (jarang dipakai)", style: "border:none;background:none;color:var(--hijau-teks);font-size:12px;cursor:pointer;padding:0 4px;text-decoration:underline" }, "+ tanggal");
+  function aturHariED(tampil) {
+    inpEDDd.style.display = tampil ? "" : "none";
+    sepEDDd.style.display = tampil ? "" : "none";
+    if (!tampil) inpEDDd.value = "";
+    tombolHariED.textContent = tampil ? "− tanggal" : "+ tanggal";
+    tombolHariED.setAttribute("data-tampil", tampil ? "1" : "");
+  }
+  aturHariED(false);
+  tombolHariED.addEventListener("click", function () {
+    aturHariED(!tombolHariED.getAttribute("data-tampil"));
+    if (tombolHariED.getAttribute("data-tampil")) inpEDDd.focus();
+    bacaEDDariKolom();
+  });
   // Restore nilai tersimpan ke DOM (penting saat gambarBaris() merender ulang)
   if (b.noBatch) inpNoBatch.value = b.noBatch;
   if (b.ed) {
@@ -214,6 +240,11 @@ function buatBarisItem(b, idx, obatList, refresh) {
       var yyEl = inpED.el.querySelector(".tgl-yy");
       if (mmEl) mmEl.value = edParts[1];
       if (yyEl) yyEl.value = edParts[0];
+      // ED bertanggal eksplisit (bukan akhir bulan) → tampilkan kolom dd
+      var hh = parseInt(edParts[2], 10);
+      if (hh && hh !== new Date(parseInt(edParts[0], 10), parseInt(edParts[1], 10), 0).getDate()) {
+        inpEDDd.value = String(edParts[2]).slice(0, 2); aturHariED(true);
+      }
     }
   }
   inpNoBatch.addEventListener("input", function () { b.noBatch = inpNoBatch.value.toUpperCase(); inpNoBatch.value = b.noBatch; });
@@ -244,17 +275,28 @@ function buatBarisItem(b, idx, obatList, refresh) {
     if (!mm && !yy) { b.ed = ""; return; } // ED boleh kosong — batch tanpa expired_date tetap valid
     var bln = parseInt(mm, 10);
     if (yy.length === 2) yy = "20" + yy; // "28" dibaca 2028
-    if (mm && yy.length === 4 && bln >= 1 && bln <= 12) b.ed = yy + "-" + String(bln).padStart(2, "0") + "-01";
+    if (mm && yy.length === 4 && bln >= 1 && bln <= 12) {
+      var akhirHari = new Date(parseInt(yy, 10), bln, 0).getDate();
+      var dd = inpEDDd.style.display === "none" ? "" : inpEDDd.value.trim();
+      var hari = dd ? parseInt(dd, 10) : akhirHari; // tanpa tanggal → akhir bulan
+      if (hari >= 1 && hari <= akhirHari) b.ed = yy + "-" + String(bln).padStart(2, "0") + "-" + String(hari).padStart(2, "0");
+      else { b.ed = ""; b._edSalah = true; }
+    }
     else { b.ed = ""; b._edSalah = true; } // terisi sebagian atau tidak valid
   }
   b._bacaED = bacaEDDariKolom;
   inpED.el.addEventListener("input", bacaEDDariKolom);
   inpED.el.addEventListener("change", bacaEDDariKolom);
   inpED.el.addEventListener("focusout", bacaEDDariKolom);
-  var formBaru = el("span", { class: "pnr-form-baru", hidden: !b._batchBaru }, [inpNoBatch, inpED.el]);
+  var formBaru = el("span", { class: "pnr-form-baru", hidden: !b._batchBaru }, [inpNoBatch, inpED.el, tombolHariED]);
 
   pilBatch.addEventListener("change", function () {
     var v = pilBatch.value;
+    if (v === OPSI_LEWAT) {
+      if (b._tampilkanLewat) b._tampilkanLewat();
+      pilBatch.value = b.batchId || (b._batchBaru ? "__baru__" : (b.tanpaBatch ? OPSI_TANPA_BATCH : ""));
+      return;
+    }
     if (v === "__baru__") {
       b.batchId = null; b._batchBaru = true; b.tanpaBatch = false;
       formBaru.hidden = false; inpNoBatch.focus();

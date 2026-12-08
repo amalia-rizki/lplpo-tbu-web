@@ -290,6 +290,56 @@ function renderHistori() {
     }
   }
 
+  // ---- Ubah tanggal massal untuk satu grup (tanggal + unit) ----
+  function bukaModalUbahTanggalGrup(grup, tglLama, unitObj) {
+    var modal = buatModal("Ubah tanggal");
+    var kotak = modal.kotak;
+    var jenis = grup[0] && grup[0].jenis;
+    var tglAwal = String(tglLama).slice(0, 10);
+    var tglObj = buatInputTanggal(tglAwal, function () {}, { label: "Tanggal baru", id: "gt-tgl" });
+    var pesan = el("p", { class: "pesan", hidden: true });
+    var info = el("p", { style: "margin:0 0 8px" },
+      grup.length + " mutasi " + (jenis === "masuk" ? "penerimaan dari " : "pengeluaran ke ") + (unitObj.nama || "?") +
+      " tanggal " + formatTglPanjang(tglLama) + " akan dipindah ke tanggal baru.");
+    var catatan = el("p", { class: "pudar", style: "margin:0 0 8px;font-size:13px" },
+      "Stok tidak berubah. Bila tanggal pindah ke bulan lain, periksa ulang stockopname bulan yang terkait.");
+    var simpan = el("button", { type: "button", class: "btn btn-utama" }, "Pindahkan " + grup.length + " mutasi");
+    var batal = el("button", { type: "button", class: "btn btn-garis" }, "Batal");
+    batal.addEventListener("click", modal.tutup);
+    function galat(t) { pesan.textContent = t; pesan.className = "pesan galat"; pesan.hidden = false; simpan.disabled = false; simpan.textContent = "Pindahkan " + grup.length + " mutasi"; }
+    kotak.appendChild(el("div", { class: "mob-form" }, [
+      info,
+      el("div", { class: "field" }, [el("label", { "for": "gt-tgl" }, "Tanggal baru"), tglObj.el]),
+      catatan, pesan,
+      el("div", { class: "mob-aksi" }, [simpan, batal])
+    ]));
+    simpan.addEventListener("click", function () {
+      var v = tglObj.getValue();
+      if (!v) { galat("Isi tanggal baru lengkap (dd/mm/yyyy)."); return; }
+      var p = v.split("-"), y = +p[0], mo = +p[1], d = +p[2];
+      if (!y || mo < 1 || mo > 12 || d < 1 || d > new Date(y, mo, 0).getDate()) { galat("Tanggal tidak valid."); return; }
+      if (v === tglAwal) { galat("Tanggalnya sama dengan yang sekarang."); return; }
+      simpan.disabled = true; batal.disabled = true; pesan.hidden = true;
+      var selesai = 0;
+      antrianSeri(grup.map(function (m) {
+        return function () {
+          return LPLPO.ubah("mutasi", m.id, { tanggal: v }).then(function () {
+            selesai++;
+            simpan.textContent = "Memindahkan " + selesai + " / " + grup.length + "...";
+            tandaiPerluPeriksaSO(m.obat || (m.expand && m.expand.obat && m.expand.obat.id));
+          });
+        };
+      })).then(function () {
+        modal.tutup();
+        muat();
+      }, function (err) {
+        batal.disabled = false;
+        galat("Berhenti setelah " + selesai + " dari " + grup.length + " mutasi: " + ((err && (err.pesan || err.message)) || "gagal") + ". Muat ulang halaman untuk melihat keadaan terbaru.");
+        muat();
+      });
+    });
+  }
+
   // ---- Mode LIST: tanggal → unit → item ----
   function renderList(items, unitMap, autoExpandTgl, autoExpandUnit) {
     // Group by tanggal (sort desc)
@@ -305,6 +355,7 @@ function renderHistori() {
       .sort(function (a, b) { return b.localeCompare(a); });
 
     var ikonPlusSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+    var ikonKalenderSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
     var ikonPrintSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>';
 
     var listEl = el("div", { class: "hist-list" });
@@ -376,7 +427,16 @@ function renderHistori() {
             cetakTandaTerimaHistori(grpSnap, tglSnap, unitSnap, jenisSnap);
           });
         })(grup, tgl, unitObj, jenis);
-        var toolsUnit = el("div", { class: "hist-header-tools" }, [btnTambahUnit, btnPrintUnit]);
+        // Ubah tanggal massal: semua mutasi di grup (tanggal + unit) ini dipindah ke tanggal lain
+        var btnTanggalUnit = el("button", { type: "button", class: "hist-btn-tool", title: "Ubah tanggal semua mutasi di grup ini", "aria-label": "Ubah tanggal grup" });
+        btnTanggalUnit.innerHTML = ikonKalenderSVG;
+        (function (grpSnap, tglSnap, unitSnap) {
+          btnTanggalUnit.addEventListener("click", function (e) {
+            e.stopPropagation();
+            bukaModalUbahTanggalGrup(grpSnap, tglSnap, unitSnap);
+          });
+        })(grup, tgl, unitObj);
+        var toolsUnit = el("div", { class: "hist-header-tools" }, [btnTambahUnit, btnTanggalUnit, btnPrintUnit]);
 
         var barisUnitBtn = el("button", { type: "button", class: "hist-baris-unit" }, [
           ikonUnit,

@@ -603,11 +603,49 @@ function csvED(tgl) { return tgl ? String(tgl).slice(0, 7) : ""; }
 function csvSisaBulan(tgl) { return tgl ? String(selisihBulan(tgl, new Date())) : ""; }
 function csvTgl(tgl) { return tgl ? String(tgl).slice(0, 10) : ""; }
 
+// ED bulan-tahun disimpan sebagai tanggal TERAKHIR bulan itu (2027-03 → 2027-03-31).
+// ED dengan tanggal eksplisit (bukan awal/akhir bulan) tampil lengkap: "15 Mar 2027".
+function edAkhirBulan(ym) {
+  if (!ym) return "";
+  var p = String(ym).split("-");
+  var y = parseInt(p[0], 10), m = parseInt(p[1], 10);
+  if (!y || !m) return "";
+  return y + "-" + String(m).padStart(2, "0") + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0");
+}
+// Nilai ED dari kolom bulan ("YYYY-MM"): bila bulannya tidak diubah, pertahankan ED lama (mungkin bertanggal eksplisit).
+function edDariBulan(ym, edLama) {
+  if (!ym) return "";
+  if (edLama && String(edLama).slice(0, 7) === ym) return String(edLama).slice(0, 10);
+  return edAkhirBulan(ym);
+}
+
 function formatED(tgl) {
   if (!tgl) return "-";
   var d = new Date(tgl);
   if (isNaN(d)) return tgl;
-  return d.toLocaleDateString("id-ID", { month: "short", year: "numeric" });
+  var s = String(tgl);
+  var y = parseInt(s.slice(0, 4), 10), m = parseInt(s.slice(5, 7), 10), h = parseInt(s.slice(8, 10), 10);
+  var spesifik = y && m && h && h !== 1 && h !== new Date(y, m, 0).getDate();
+  return d.toLocaleDateString("id-ID", spesifik ? { day: "numeric", month: "short", year: "numeric" } : { month: "short", year: "numeric" });
+}
+
+// Kolom isian angka dengan pemisah ribuan (1.000). Nilai bersih (hanya angka) dikirim ke onChange.
+function pasangRibuan(inp, nilaiAwal, onChange) {
+  inp.type = "text";
+  inp.setAttribute("inputmode", "numeric");
+  inp.setAttribute("autocomplete", "off");
+  function tampil(digit) { return digit ? Number(digit).toLocaleString("id-ID") : ""; }
+  inp.value = tampil(String(nilaiAwal || "").replace(/\D/g, ""));
+  inp.addEventListener("input", function () {
+    var v = inp.value, pos = inp.selectionStart;
+    var digitSebelum = v.slice(0, pos).replace(/\D/g, "").length;
+    var digit = v.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+    inp.value = tampil(digit);
+    var n = 0, i = 0;
+    while (i < inp.value.length && n < digitSebelum) { if (/\d/.test(inp.value.charAt(i))) n++; i++; }
+    try { inp.setSelectionRange(i, i); } catch (e) {}
+    if (onChange) onChange(digit);
+  });
 }
 
 // Apakah ED sudah lewat?
