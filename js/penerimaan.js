@@ -171,7 +171,7 @@ function buatBarisItem(b, idx, obatList, refresh) {
 
   // Dropdown batch (selalu ada; "Tanpa batch" tersedia untuk semua obat)
   var pilBatch = el("select", { class: "pnr-sel-batch", "aria-label": "Batch" });
-  pilBatch.appendChild(el("option", { value: "" }, "— batch —"));
+  pilBatch.appendChild(el("option", { value: "" }, "— pilih batch —"));
   pilBatch.appendChild(el("option", { value: OPSI_TANPA_BATCH }, "Tanpa batch"));
   pilBatch.appendChild(el("option", { value: "__baru__" }, "+ Batch baru"));
   var OPSI_LEWAT = "__lewat__";
@@ -324,6 +324,27 @@ function buatBarisItem(b, idx, obatList, refresh) {
   baris.appendChild(inpJumlah);
   baris.appendChild(satuan);
   baris.appendChild(tombolHapus);
+
+  // Penanda baris belum lengkap (aktif setelah percobaan simpan; ikut berubah langsung saat diperbaiki)
+  b._elBaris = baris;
+  b._periksa = function () {
+    var m = [];
+    var jumlahKurang = !b.jumlah || Number(b.jumlah) < 1;
+    var batchKurang = !penerimaanBatchOk(b);
+    var edKurang = !!(b._batchBaru && b._edSalah);
+    if (jumlahKurang) m.push("jumlah");
+    if (batchKurang) m.push(b._batchBaru ? "nomor batch atau ED" : "batch belum dipilih");
+    if (edKurang) m.push("ED belum benar");
+    var tampil = !!b._tandai;
+    baris.classList.toggle("pnr-bermasalah", tampil && m.length > 0);
+    pilBatch.classList.toggle("pnr-salah", tampil && batchKurang && !b._batchBaru);
+    formBaru.classList.toggle("pnr-salah", tampil && b._batchBaru && (batchKurang || edKurang));
+    inpJumlah.classList.toggle("pnr-salah", tampil && jumlahKurang);
+    return m;
+  };
+  baris.addEventListener("input", b._periksa);
+  baris.addEventListener("change", b._periksa);
+  b._periksa();
   return baris;
 }
 
@@ -349,10 +370,10 @@ function tampilReviewPenerimaan(state, obatList, unitList, area, pesanLama) {
   var aktif = state.baris.filter(function (b) { return !b._hapus; });
   // Baca ulang ED dari kolom (jaga-jaga fokus belum pindah), lalu tolak ED yang terisi sebagian/tidak valid
   aktif.forEach(function (b) { if (b._batchBaru && typeof b._bacaED === "function") b._bacaED(); });
-  var edSalah = aktif.filter(function (b) { return b._batchBaru && b._edSalah; });
-  if (edSalah.length) {
-    var namaEd = (obatList.filter(function (o) { return o.id === edSalah[0].obatId; })[0] || {}).nama_utama || "";
-    pesanLama.textContent = "ED batch baru " + (namaEd ? "(" + namaEd + ") " : "") + "belum benar: isi bulan (01-12) dan tahun (mis. 2028), atau kosongkan keduanya.";
+  // Tandai baris yang bermasalah (jumlah, batch, atau ED belum benar) supaya mudah dicari
+  var masalah = sorotBarisBermasalah(aktif, obatList);
+  if (masalah.length) {
+    pesanLama.textContent = pesanBarisBermasalah(masalah);
     pesanLama.className = "pesan galat"; pesanLama.hidden = false; return;
   }
   var valid = aktif.filter(function (b) {
@@ -362,16 +383,6 @@ function tampilReviewPenerimaan(state, obatList, unitList, area, pesanLama) {
     pesanLama.textContent = "Tambahkan minimal satu item dengan jumlah.";
     pesanLama.className = "pesan galat"; pesanLama.hidden = false; return;
   }
-  var tidakLengkap = aktif.filter(function (b) {
-    if (!b.jumlah || Number(b.jumlah) < 1) return true;
-    if (!penerimaanBatchOk(b)) return true;
-    return false;
-  });
-  if (tidakLengkap.length) {
-    pesanLama.textContent = tidakLengkap.length + " item belum lengkap.";
-    pesanLama.className = "pesan galat"; pesanLama.hidden = false; return;
-  }
-
   var unitObj = unitList.filter(function (u) { return u.id === state.unitId; })[0] || {};
 
   // Buat panel review — overlay di atas area

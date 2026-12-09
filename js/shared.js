@@ -643,6 +643,32 @@ function formatED(tgl) {
   return d.toLocaleDateString("id-ID", spesifik ? { day: "numeric", month: "short", year: "numeric" } : { month: "short", year: "numeric" });
 }
 
+// Penanda baris isian yang belum lengkap (Penerimaan/Pengeluaran).
+// Tiap baris menyediakan b._periksa() → daftar masalah (teks) dan memberi kelas pnr-bermasalah / pnr-salah bila b._tandai.
+function sorotBarisBermasalah(rows, obatList) {
+  var daftar = [];
+  rows.forEach(function (b) {
+    b._tandai = true; // sejak ini penanda ikut berubah langsung saat baris diperbaiki
+    var m = b._periksa ? b._periksa() : [];
+    if (m.length) {
+      var o = obatList.filter(function (x) { return x.id === b.obatId; })[0];
+      daftar.push({ b: b, nama: (o && o.nama_utama) || "?", masalah: m });
+    }
+  });
+  if (daftar.length && daftar[0].b._elBaris) {
+    var elb = daftar[0].b._elBaris;
+    try { elb.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+    var f = elb.querySelector("select.pnr-salah, input.pnr-salah, .pnr-salah input");
+    if (f) { try { f.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  return daftar;
+}
+function pesanBarisBermasalah(daftar) {
+  var bagian = daftar.slice(0, 4).map(function (d) { return d.nama + " (" + d.masalah.join(", ") + ")"; });
+  var sisa = daftar.length - bagian.length;
+  return daftar.length + " item belum lengkap: " + bagian.join("; ") + (sisa > 0 ? "; dan " + sisa + " lainnya" : "") + ". Baris ditandai merah.";
+}
+
 // Kolom isian angka dengan pemisah ribuan (1.000). Nilai bersih (hanya angka) dikirim ke onChange.
 function pasangRibuan(inp, nilaiAwal, onChange) {
   inp.type = "text";

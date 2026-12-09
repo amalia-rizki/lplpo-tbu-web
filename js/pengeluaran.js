@@ -129,20 +129,17 @@ function tampilReviewPengeluaran(state, obatList, unitList, area, pesanLama) {
     pesanLama.className = "pesan galat"; pesanLama.hidden = false; return;
   }
   var aktif = state.baris.filter(function (b) { return !b._hapus; });
-  var valid = aktif.filter(function (b) {
-    return b.jumlah && Number(b.jumlah) > 0 && (b.batchId || b.tanpaBatch);
-  });
-  if (!valid.length) {
+  if (!aktif.length) {
     pesanLama.textContent = "Tambahkan minimal satu item dengan jumlah dan batch.";
     pesanLama.className = "pesan galat"; pesanLama.hidden = false; return;
   }
-  var tidakLengkap = aktif.filter(function (b) {
-    return !b.jumlah || Number(b.jumlah) < 1 || (!b.batchId && !b.tanpaBatch);
-  });
-  if (tidakLengkap.length) {
-    pesanLama.textContent = tidakLengkap.length + " item belum lengkap.";
+  // Tandai baris yang bermasalah (jumlah atau batch belum dipilih) supaya mudah dicari
+  var masalah = sorotBarisBermasalah(aktif, obatList);
+  if (masalah.length) {
+    pesanLama.textContent = pesanBarisBermasalah(masalah);
     pesanLama.className = "pesan galat"; pesanLama.hidden = false; return;
   }
+  var valid = aktif;
 
   var unitObj = unitList.filter(function (u) { return u.id === state.unitId; })[0] || {};
 
@@ -429,7 +426,7 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
 
   // Select batch
   var pilBatch = el("select", { class: "pnr-sel-batch", "aria-label": "Batch FEFO" });
-  pilBatch.appendChild(el("option", { value: "" }, "— batch —"));
+  pilBatch.appendChild(el("option", { value: "" }, "— pilih batch —"));
 
   function setPilihan() {
     if (b.tanpaBatch) pilBatch.value = (b.milikObatId && b.milikObatId !== b.obatId) ? OPSI_TB_LAIN + b.milikObatId : OPSI_TANPA_BATCH;
@@ -472,27 +469,10 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
       b._tampilkanLewat = tampilkanLewat;
     }
 
-    // Auto-pilih untuk baris baru: obat tanpa pengelolaan batch → Tanpa batch;
-    // selain itu batch FEFO pertama yang belum dipakai baris lain; kalau habis → Tanpa batch
-    if (!b.batchId && !b.tanpaBatch) {
-      if (!obat.pakai_batch) {
-        b.tanpaBatch = true;
-      } else {
-        var pilih = null;
-        for (var i = 0; i < aktifB.length; i++) { // FEFO hanya dari batch yang belum lewat ED
-          if (!batchTerpakaiLain(aktifB[i].id)) { pilih = aktifB[i]; break; }
-        }
-        if (pilih) { b.batchId = pilih.id; b.batchNomor = labelBatch(pilih); b.milikObatId = pemilikBatch(pilih); }
-        else b.tanpaBatch = true;
-      }
-      if (b.tanpaBatch) {
-        b.batchNomor = "Tanpa batch"; b.milikObatId = b.obatId;
-        // Kalau "Tanpa batch" obat ini kosong tapi anggota lain kelompok punya saldo tanpa batch, ambil dari sana
-        if (!(Number(data.tanpa) > 0) && obat.pakai_batch) {
-          var cadangan = anggotaKel.filter(function (o) { return o.id !== b.obatId && Number(data.tanpaLain && data.tanpaLain[o.id]) > 0; })[0];
-          if (cadangan) b.milikObatId = cadangan.id;
-        }
-      }
+    // Batch TIDAK dipilih otomatis: admin harus memilih sendiri (urutan dropdown tetap FEFO) supaya
+    // tidak ada batch yang terpilih tanpa disengaja. Hanya obat tanpa pengelolaan batch yang langsung "Tanpa batch".
+    if (!b.batchId && !b.tanpaBatch && !obat.pakai_batch) {
+      b.tanpaBatch = true; b.batchNomor = "Tanpa batch"; b.milikObatId = b.obatId;
     }
     setPilihan();
     perbaruiPenanda();
@@ -543,6 +523,24 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
   baris.appendChild(inpJumlah);
   baris.appendChild(satuan);
   baris.appendChild(tombolHapus);
+
+  // Penanda baris belum lengkap (aktif setelah percobaan simpan; ikut berubah langsung saat diperbaiki)
+  b._elBaris = bungkus;
+  b._periksa = function () {
+    var m = [];
+    var jumlahKurang = !b.jumlah || Number(b.jumlah) < 1;
+    var batchKurang = !b.batchId && !b.tanpaBatch;
+    if (jumlahKurang) m.push("jumlah");
+    if (batchKurang) m.push("batch belum dipilih");
+    var tampil = !!b._tandai;
+    baris.classList.toggle("pnr-bermasalah", tampil && m.length > 0);
+    pilBatch.classList.toggle("pnr-salah", tampil && batchKurang);
+    inpJumlah.classList.toggle("pnr-salah", tampil && jumlahKurang);
+    return m;
+  };
+  bungkus.addEventListener("input", b._periksa);
+  bungkus.addEventListener("change", b._periksa);
+  b._periksa();
   if (anggotaKel.length) {
     var totalKel = 0;
     anggotaKel.forEach(function (o) { totalKel += Number(o.stok_sistem) || 0; });
