@@ -901,7 +901,9 @@
 .hist-tabel-penuh .hist-td-tgl  { width: 72px; }
 .hist-tabel-penuh .hist-td-ed   { width: 68px; }
 .hist-tabel-penuh .hist-td-batch { width: 52px; }
-.hist-tabel-penuh .hist-th-obat, .hist-tabel-penuh .hist-td-obat { min-width: 110px; }
+/* Layout fixed membagi sisa lebar ke kolom obat; di layar sempit sisanya 0 → beri lebar minimum, tabel digeser horizontal */
+.hist-tabel-penuh { min-width: 600px; }
+.hist-tabel-penuh .hist-th-obat, .hist-tabel-penuh .hist-td-obat { width: 150px; min-width: 110px; }
 .hist-tabel-penuh th.n, .hist-tabel-penuh td.n { width: 48px; }
 .hist-tabel-penuh thead th.n { white-space: normal; line-height: 1.2; }
 
