@@ -261,6 +261,23 @@ function namaObatLabel(obat) {
 // obatList: array live (akan di-push obat baru setelah simpan)
 // onBerhasil(obatBaru): dipanggil setelah POST berhasil
 // Kode otomatis: angka tertinggi di antara SEMUA obat berkode "<kodeKategori>-<angka>" (lintas kategori) + 1.
+// Awalan kode obat sebuah kategori: pakai kategori.kode bila terisi; bila kosong, ambil awalan terbanyak
+// dari kode obat yang sudah ada di kategori itu (supaya tidak jadi "undefined-001").
+function awalanKodeKategori(katId, katKode) {
+  var k = String(katKode || "").trim();
+  if (k && k !== "undefined" && k !== "null") return Promise.resolve(k);
+  return LPLPO.daftar("daftar_obat", { perPage: 200, filter: 'kategori = "' + katId + '"', fields: "kode" }).then(function (d) {
+    var hitung = {}, terbaik = "", maks = 0;
+    d.items.forEach(function (o) {
+      var m = String(o.kode || "").match(/^(.+)-\d+$/);
+      if (!m) return;
+      hitung[m[1]] = (hitung[m[1]] || 0) + 1;
+      if (hitung[m[1]] > maks) { maks = hitung[m[1]]; terbaik = m[1]; }
+    });
+    if (!terbaik) throw { pesan: "Kode kategori tidak ditemukan. Isi kode obat manual." };
+    return terbaik;
+  });
+}
 function kodeObatBerikutnya(katKode) {
   var awalan = katKode + "-";
   return fetchSemua("daftar_obat", { filter: 'kode ~ "' + awalan + '"', fields: "kode" }).then(function (list) {
@@ -321,10 +338,10 @@ function buatModalObatBaru(obatList, onBerhasil) {
   pilKategori.addEventListener("change", function () {
     var kv = pilKategori.value.split("|");
     var kk = kv[1] || "";
-    if (!kv[0] || !kk) return;
+    if (!kv[0]) return;
     if (inpKode.value.trim() && inpKode.value.trim() !== kodeSaran) return; // sudah diketik sendiri
     inpKode.placeholder = "Menghitung kode...";
-    kodeObatBerikutnya(kk).then(function (kode) {
+    awalanKodeKategori(kv[0], kk).then(kodeObatBerikutnya).then(function (kode) {
       if (!inpKode.value.trim() || inpKode.value.trim() === kodeSaran) { inpKode.value = kode; kodeSaran = kode; }
       inpKode.placeholder = "Kode (otomatis jika kosong)";
     }, function () { inpKode.placeholder = "Kode (otomatis jika kosong)"; });
@@ -334,7 +351,7 @@ function buatModalObatBaru(obatList, onBerhasil) {
     pilKategori.textContent = "";
     pilKategori.appendChild(el("option", { value: "" }, "— Pilih kategori —"));
     d.items.forEach(function (k) {
-      pilKategori.appendChild(el("option", { value: k.id + "|" + k.kode }, k.nama + (k.nama_singkat ? " (" + k.nama_singkat + ")" : "")));
+      pilKategori.appendChild(el("option", { value: k.id + "|" + (k.kode || "") }, k.nama + (k.nama_singkat ? " (" + k.nama_singkat + ")" : "")));
     });
   });
 
@@ -418,7 +435,7 @@ function buatModalObatBaru(obatList, onBerhasil) {
       });
     } else {
       // Kode kosong atau masih saran otomatis: hitung ulang saat menyimpan (data bisa berubah sejak disarankan)
-      kodeObatBerikutnya(katKode).then(lanjutSimpan, function (err) {
+      awalanKodeKategori(katId, katKode).then(kodeObatBerikutnya).then(lanjutSimpan, function (err) {
         pesan.textContent = "Gagal menghitung kode otomatis: " + ((err && err.pesan) || "kesalahan jaringan") + ". Isi kode manual.";
         pesan.className = "pesan galat"; pesan.hidden = false;
         tombolSimpan.disabled = false; tombolSimpan.textContent = "Simpan obat baru";
