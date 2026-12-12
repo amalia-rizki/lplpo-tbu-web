@@ -333,24 +333,63 @@ function buatModalObatBaru(obatList, onBerhasil) {
   var inpSatuan = el("input", { type: "text", id: "mob-satuan", class: "mob-inp", placeholder: "Contoh: Tab, Kapsul, Vial", autocomplete: "off" });
   var pilKategori = el("select", { id: "mob-kategori", class: "mob-inp" }, [el("option", { value: "" }, "— Memuat kategori... —")]);
   var inpKode = el("input", { type: "text", id: "mob-kode", class: "mob-inp", placeholder: "Kode (otomatis jika kosong)", autocomplete: "off" });
+  // Kategori buffer (urutan 07): kode = kode obat induk + "B"; nama/satuan dibantu dari obat induk
+  var kategoriData = {};   // id kategori -> record kategori
+  var indukObat = null;    // obat utama yang dipilih untuk buffer
+  var namaSaran = "";
+  function adalahBuffer() {
+    var kv = pilKategori.value.split("|");
+    var k = kategoriData[kv[0]];
+    return !!(k && String(k.urutan) === "07");
+  }
+  var infoInduk = el("div", { class: "pudar", style: "margin-top:4px" });
+  var chkKelompok = el("input", { type: "checkbox", id: "mob-kelompok" });
+  var barisKelompok = el("label", { "for": "mob-kelompok", class: "pudar", style: "display:none;margin-top:4px" }, [chkKelompok, " Masukkan ke kelompok yang sama dengan obat induk"]);
+  var cariInduk = buatCariObat(obatList.filter(function (o) {
+    var kat = o.expand && o.expand.kategori;
+    return !(kat && String(kat.urutan) === "07");
+  }), function (o) {
+    indukObat = o;
+    infoInduk.textContent = "Induk: " + (o.nama_utama || "") + " (" + (o.kode || "") + ")";
+    var namaBaru = (o.nama_utama || "") + " BPROV";
+    if (!inpNama.value.trim() || inpNama.value.trim() === namaSaran) { inpNama.value = namaBaru; namaSaran = namaBaru; }
+    if (!inpSatuan.value.trim()) inpSatuan.value = o.satuan || "";
+    barisKelompok.style.display = o.kelompok ? "" : "none";
+    if (!o.kelompok) chkKelompok.checked = false;
+    hitungSaran();
+  }, { tampilToggleNonaktif: false });
+  var fieldInduk = el("div", { class: "field", hidden: true }, [
+    el("label", {}, "Buffer dari obat *"), cariInduk, infoInduk, barisKelompok
+  ]);
+
   // Saran kode otomatis: diisi ke kolom Kode begitu kategori dipilih (boleh diubah)
   var kodeSaran = "";
-  pilKategori.addEventListener("change", function () {
+  function pasangSaran(kode) {
+    if (!inpKode.value.trim() || inpKode.value.trim() === kodeSaran) { inpKode.value = kode; kodeSaran = kode; }
+    inpKode.placeholder = "Kode (otomatis jika kosong)";
+  }
+  function hitungSaran() {
     var kv = pilKategori.value.split("|");
     var kk = kv[1] || "";
     if (!kv[0]) return;
+    var buffer = adalahBuffer();
+    fieldInduk.hidden = !buffer;
     if (inpKode.value.trim() && inpKode.value.trim() !== kodeSaran) return; // sudah diketik sendiri
+    if (buffer) {
+      if (indukObat) pasangSaran((indukObat.kode || "") + "B");
+      else { inpKode.value = ""; kodeSaran = ""; inpKode.placeholder = "Pilih obat induk dulu"; }
+      return;
+    }
     inpKode.placeholder = "Menghitung kode...";
-    awalanKodeKategori(kv[0], kk).then(kodeObatBerikutnya).then(function (kode) {
-      if (!inpKode.value.trim() || inpKode.value.trim() === kodeSaran) { inpKode.value = kode; kodeSaran = kode; }
-      inpKode.placeholder = "Kode (otomatis jika kosong)";
-    }, function () { inpKode.placeholder = "Kode (otomatis jika kosong)"; });
-  });
+    awalanKodeKategori(kv[0], kk).then(kodeObatBerikutnya).then(pasangSaran, function () { inpKode.placeholder = "Kode (otomatis jika kosong)"; });
+  }
+  pilKategori.addEventListener("change", hitungSaran);
   // Muat kategori
   LPLPO.daftar("kategori", { perPage: 100, sort: "urutan" }).then(function (d) {
     pilKategori.textContent = "";
     pilKategori.appendChild(el("option", { value: "" }, "— Pilih kategori —"));
     d.items.forEach(function (k) {
+      kategoriData[k.id] = k;
       pilKategori.appendChild(el("option", { value: k.id + "|" + (k.kode || "") }, k.nama + (k.nama_singkat ? " (" + k.nama_singkat + ")" : "")));
     });
   });
@@ -359,6 +398,7 @@ function buatModalObatBaru(obatList, onBerhasil) {
 
   kotak.appendChild(el("div", { class: "mob-form" }, [
     pesan,
+    fieldInduk,
     el("div", { class: "field" }, [el("label", { "for": "mob-nama" }, "Nama utama *"), inpNama]),
     el("div", { class: "field" }, [el("label", { "for": "mob-nama-lplpo" }, "Nama LPLPO"), inpNamaLplpo]),
     el("div", { class: "field" }, [el("label", { "for": "mob-satuan" }, "Satuan *"), inpSatuan]),
@@ -379,6 +419,11 @@ function buatModalObatBaru(obatList, onBerhasil) {
     var parts = katVal.split("|");
     var katId = parts[0];
     var katKode = parts[1] || "";
+    var buffer = adalahBuffer();
+    if (buffer && !indukObat) {
+      pesan.textContent = "Pilih obat induk untuk obat buffer ini.";
+      pesan.className = "pesan galat"; pesan.hidden = false; return;
+    }
 
     tombolSimpan.disabled = true;
     tombolSimpan.textContent = "Menyimpan...";
@@ -393,6 +438,7 @@ function buatModalObatBaru(obatList, onBerhasil) {
         satuan: satuan,
         kategori: katId,
         kode: kodeAkhir,
+        kelompok: (buffer && indukObat && indukObat.kelompok && chkKelompok.checked) ? indukObat.kelompok : undefined,
         aktif: true,
         pakai_batch: true // default: pilih batch FEFO; "Tanpa batch" selalu tersedia di dropdown
       }).then(function (obatBaru) {
@@ -433,6 +479,9 @@ function buatModalObatBaru(obatList, onBerhasil) {
           lanjutSimpan(kodeManual);
         }
       });
+    } else if (buffer) {
+      // Buffer: kode = kode induk + "B" (bila bentrok, pesan jelas muncul dari lanjutSimpan)
+      lanjutSimpan((indukObat.kode || "") + "B");
     } else {
       // Kode kosong atau masih saran otomatis: hitung ulang saat menyimpan (data bisa berubah sejak disarankan)
       awalanKodeKategori(katId, katKode).then(kodeObatBerikutnya).then(lanjutSimpan, function (err) {
@@ -483,11 +532,13 @@ function buatCariObat(obatList, onPilih, opsi) {
 
   var fokusIdx = -1;
   var itemEls = [];
+  var hasilTampil = []; // obat sesuai urutan yang tampil di layar (dipakai Enter, supaya sama dengan yang disorot)
 
   function tutup() {
     daftar.hidden = true;
     daftar.textContent = "";
     itemEls = [];
+    hasilTampil = [];
     fokusIdx = -1;
   }
 
@@ -495,6 +546,7 @@ function buatCariObat(obatList, onPilih, opsi) {
     var t = teks.trim().toLowerCase();
     daftar.textContent = "";
     itemEls = [];
+    hasilTampil = [];
     fokusIdx = -1;
 
     if (!t) { daftar.hidden = true; return; }
@@ -516,6 +568,7 @@ function buatCariObat(obatList, onPilih, opsi) {
       return na.localeCompare(nb);
     });
     cocok = cocok.slice(0, 30);
+    hasilTampil = cocok;
 
     if (!cocok.length) {
       var pesanTdk = el("div", { class: "cari-obat-kosong" });
@@ -570,16 +623,8 @@ function buatCariObat(obatList, onPilih, opsi) {
       fokusIdx = Math.max(fokusIdx - 1, 0);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      // Gunakan fokusIdx (auto-highlight item pertama sejak dropdown buka)
-      var idx = fokusIdx >= 0 ? fokusIdx : 0;
-      var t = inp.value.trim().toLowerCase();
-      var pool2 = tampilNonaktif ? obatList : obatList.filter(function (o) { return o.aktif !== false; });
-      var daftarCocok = pool2.filter(function (o) {
-        return (o.nama_utama || "").toLowerCase().indexOf(t) !== -1 ||
-               (o.nama_alias || "").toLowerCase().indexOf(t) !== -1 ||
-               (o.kode || "").toLowerCase().indexOf(t) !== -1;
-      }).slice(0, 30);
-      var o2 = daftarCocok[idx];
+      // Pilih persis obat yang sedang disorot di daftar yang tampil
+      var o2 = hasilTampil[fokusIdx >= 0 ? fokusIdx : 0];
       if (o2) { inp.value = ""; tutup(); onPilih(o2); }
       return;
     } else if (e.key === "Escape") {

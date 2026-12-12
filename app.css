@@ -1179,3 +1179,27 @@ td[data-label="Sisa batch"]:not([class*="neg"]) { color: var(--tinta-pudar); }
 /* Baris bermasalah di Penerimaan/Pengeluaran */
 .pnr-bermasalah { outline: 2px solid var(--bahaya, #c0392b); outline-offset: 2px; border-radius: 6px; background: rgba(192, 57, 43, 0.07); }
 .pnr-salah, select.pnr-salah, input.pnr-salah { border-color: var(--bahaya, #c0392b) !important; box-shadow: 0 0 0 2px rgba(192, 57, 43, 0.25); }
+.field[hidden] { display: none; }
+
+/* ---------- Warna baris mutasi: penerimaan merah, pengeluaran normal (standar kabupaten) ----------
+   Saldo negatif TIDAK memakai merah: latar kuning + ikon ⚠ + tanda minus, supaya tidak rancu dengan penerimaan. */
+:root { --masuk-merah: #C21F1F; --negatif-latar: #FFE9A8; --negatif-garis: #B7791F; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="terang"]) { --masuk-merah: #FF7A7A; --negatif-latar: #4A3A0A; --negatif-garis: #E0A83A; }
+}
+:root[data-mode="gelap"] { --masuk-merah: #FF7A7A; --negatif-latar: #4A3A0A; --negatif-garis: #E0A83A; }
+
+.ks-masuk, .hist-masuk { color: var(--masuk-merah); }
+.hist-badge-masuk { background: color-mix(in srgb, var(--masuk-merah) 14%, transparent); color: var(--masuk-merah); }
+tr.ks-tr-masuk td, tr.mut-masuk td { color: var(--masuk-merah); }
+tr.ks-tr-keluar td, tr.mut-keluar td { color: var(--tinta); }
+/* Kolom saldo tetap warna normal */
+tr.ks-tr-masuk td[data-label^="Sisa"], tr.mut-masuk td[data-label^="Sisa"],
+tr.ks-tr-masuk td:last-child { color: var(--tinta); }
+
+.ks-negatif {
+  color: var(--tinta) !important; font-weight: 700;
+  background: var(--negatif-latar); box-shadow: inset 0 0 0 1px var(--negatif-garis);
+  border-radius: 4px; padding: 0 4px;
+}
+.ks-negatif::before { content: "⚠ "; }

@@ -137,15 +137,35 @@ function daftarObat(area) {
     el("label", { class: "sr-only", "for": "pilih-status" }, "Status"), pilStatus,
     el("label", { class: "sr-only", "for": "pilih-urut" }, "Urutan"), pilUrut
   ]);
+  // Tambah obat baru tanpa stok (tidak membuat batch maupun mutasi); modal yang sama dengan di Penerimaan
+  var btnTambah = el("button", { type: "button", class: "btn btn-utama" }, "+ Tambah obat");
+  var pesanTambah = el("p", { class: "pesan", hidden: true, "aria-live": "polite" });
+  alat.appendChild(btnTambah);
+  btnTambah.addEventListener("click", function () {
+    btnTambah.disabled = true;
+    fetchSemua("daftar_obat", { sort: "kode", expand: "kategori" }).then(function (semua) {
+      btnTambah.disabled = false;
+      buatModalObatBaru(semua, function (o) {
+        pesanTambah.textContent = "Obat " + (o.nama_utama || "") + " (" + (o.kode || "") + ") ditambahkan tanpa stok. Stok awal dicatat lewat Penerimaan.";
+        pesanTambah.className = "pesan"; pesanTambah.hidden = false;
+        muat();
+      });
+    }, function (err) {
+      btnTambah.disabled = false;
+      pesanTambah.textContent = (err && err.pesan) || "Gagal memuat daftar obat.";
+      pesanTambah.className = "pesan galat"; pesanTambah.hidden = false;
+    });
+  });
   var hasil = el("div", { class: "batas-dalam", "aria-live": "polite" });
   area.appendChild(alat);
+  area.appendChild(pesanTambah);
   area.appendChild(hasil);
 
   // Daftar kategori untuk pilihan filter. Kalau gagal, filter kategori tetap berisi "Semua".
   LPLPO.daftar("kategori", { perPage: 100, sort: "urutan" }).then(function (d) {
     d.items.forEach(function (k) {
       daftarKategoriObat.push(k);
-      pilKat.appendChild(el("option", { value: k.id }, k.kode + " - " + k.nama));
+      pilKat.appendChild(el("option", { value: k.id }, (k.kode ? k.kode + " - " : "") + k.nama));
     });
   }, function () {});
 
@@ -206,7 +226,7 @@ function daftarObat(area) {
       { kunci: "nama_alias", label: "Nama alias", jenis: "teks", bantuan: "Nama lain/ lama, pisahkan dengan tanda | (dipakai untuk pencarian)." },
       { kunci: "satuan", label: "Satuan", jenis: "teks", wajib: true },
       { kunci: "kategori", label: "Kategori", jenis: "pilih", wajib: true,
-        opsi: daftarKategoriObat.map(function (k) { return [k.id, k.kode + " - " + k.nama]; }),
+        opsi: daftarKategoriObat.map(function (k) { return [k.id, (k.kode ? k.kode + " - " : "") + k.nama]; }),
         bantuan: "Kode obat tidak ikut berubah bila kategori diganti." },
       { kunci: "pakai_batch", label: "Dikelola per batch", jenis: "centang",
         bantuan: "Hanya default di dropdown: dicentang = pilih batch (FEFO), tidak dicentang = Tanpa batch." },

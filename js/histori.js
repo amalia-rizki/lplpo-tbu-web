@@ -233,7 +233,7 @@ function renderHistori() {
         var sisaBatch = batchE && batchE.stok_sistem != null ? formatAngka(batchE.stok_sistem) : "—";
         var sisaObat = obatE && obatE.stok_sistem != null ? formatAngka(obatE.stok_sistem) : "—";
         var tdBatch = el("td", { "data-label": "Batch", "data-csv": batchE ? (batchE.nomor_batch || batchE.no_batch || "") : "", class: "pudar hist-td-batch" }, batchStr);
-        tbody.appendChild(el("tr", {}, [
+        tbody.appendChild(el("tr", { class: jenisMasuk ? "mut-masuk" : "mut-keluar" }, [
           el("td", { "data-label": "Tgl", "data-csv": csvTgl(m.tanggal), class: "pudar hist-td-tgl" }, formatTglPendek(m.tanggal)),
           el("td", { "data-label": "Unit", class: "pudar hist-td-unit" }, unitE.nama || "?"),
           buatTdObat(obatE),
@@ -256,7 +256,7 @@ function renderHistori() {
         var batchListStr = batchE ? (batchE.nomor_batch || "—") : "—";
         var edListStr = batchE && batchE.expired_date ? formatED(batchE.expired_date) : "—";
         var tdBatchList = el("td", { "data-label": "Batch", "data-csv": batchE ? (batchE.nomor_batch || "") : "", class: "pudar hist-td-batch" }, batchListStr);
-        tbody.appendChild(el("tr", {}, [
+        tbody.appendChild(el("tr", { class: jenisMasuk ? "mut-masuk" : "mut-keluar" }, [
           buatTdObat(obatE),
           tdBatchList,
           el("td", { "data-label": "ED", "data-csv": batchE ? csvED(batchE.expired_date) : "", class: "pudar hist-td-ed" }, edListStr),

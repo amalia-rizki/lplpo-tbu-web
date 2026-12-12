@@ -195,7 +195,7 @@ function renderStokBatch(area) {
   function muat() {
     konten.textContent = "";
     konten.appendChild(el("p", { class: "status-koneksi" }, "Memuat batch..."));
-    fetchSemua("batch", { sort: "expired_date", expand: "obat" }).then(gambar, function (err) {
+    fetchSemua("batch", { sort: "expired_date", expand: "obat,obat.kategori" }).then(gambar, function (err) {
       tanganiGalat(err, muat, konten);
     });
   }
@@ -215,8 +215,17 @@ function renderStokBatch(area) {
       el("option", { value: "6" }, "≤ 6 bulan"),
       el("option", { value: "tanpa" }, "Tanpa ED")
     ]);
+    var pilUrut = el("select", { class: "stok-pil", "aria-label": "Urutan batch" }, [
+      el("option", { value: "ed" }, "Urut: ED terdekat"),
+      el("option", { value: "nama" }, "Urut: Nama obat"),
+      el("option", { value: "kategori" }, "Urut: Kategori (seperti LPLPO)")
+    ]);
+    try { var uTersimpan = localStorage.getItem("lplpo_stok_urut"); if (uTersimpan === "nama" || uTersimpan === "kategori") pilUrut.value = uTersimpan; } catch (e) {}
     var info = el("span", { class: "pudar stok-info" }, "");
-    konten.appendChild(el("div", { class: "stok-bilah" }, [inpCari, pilStok, pilED, info]));
+    // Peringatan: batch sudah lewat ED tetapi stoknya masih ada (supaya tidak hilang diam-diam)
+    var peringatanLewat = el("div", { class: "pnr-peringatan", hidden: true, style: "margin:0 0 8px" });
+    konten.appendChild(peringatanLewat);
+    konten.appendChild(el("div", { class: "stok-bilah" }, [inpCari, pilStok, pilED, pilUrut, info]));
     var wadah = el("div", { class: "daftar" });
     konten.appendChild(wadah);
 
@@ -247,10 +256,21 @@ function renderStokBatch(area) {
         }
         return true;
       }).sort(function (a, c) {
-        // ED terdekat dulu; tanpa ED paling bawah
+        var oa = obatDari(a), oc = obatDari(c);
         var ea = a.expired_date || "9999", ec = c.expired_date || "9999";
+        if (pilUrut.value === "nama") {
+          var dn = (oa.nama_utama || "").localeCompare(oc.nama_utama || "");
+          if (dn) return dn;
+        } else if (pilUrut.value === "kategori") {
+          var ka = (oa.expand && oa.expand.kategori && oa.expand.kategori.urutan) || "99";
+          var kc = (oc.expand && oc.expand.kategori && oc.expand.kategori.urutan) || "99";
+          if (ka !== kc) return ka < kc ? -1 : 1;
+          var dn2 = (oa.nama_utama || "").localeCompare(oc.nama_utama || "");
+          if (dn2) return dn2;
+        }
+        // ED terdekat dulu; tanpa ED paling bawah
         if (ea !== ec) return ea < ec ? -1 : 1;
-        return (obatDari(a).nama_utama || "").localeCompare(obatDari(c).nama_utama || "");
+        return (oa.nama_utama || "").localeCompare(oc.nama_utama || "");
       });
 
       wadah.textContent = "";
@@ -285,9 +305,22 @@ function renderStokBatch(area) {
       barisBisaKlik(tabel, tampil, function (b) { return b.obat; });
     }
 
+    // Hitung batch lewat ED yang masih bersaldo (peringatan di atas daftar)
+    var nLewat = batchList.filter(function (b) {
+      return b.expired_date && edLewat(b.expired_date) && stokDari(b) > 0;
+    }).length;
+    if (nLewat) {
+      var tLewat = el("button", { type: "button", class: "btn btn-garis", style: "margin-left:8px" }, "Tampilkan");
+      tLewat.addEventListener("click", function () { pilStok.value = "ada"; pilED.value = "lewat"; inpCari.value = ""; gambarTabel(); });
+      peringatanLewat.appendChild(el("span", {}, "⚠ " + formatAngka(nLewat) + " batch sudah lewat ED tetapi stoknya masih ada."));
+      peringatanLewat.appendChild(tLewat);
+      peringatanLewat.hidden = false;
+    }
+
     inpCari.addEventListener("input", gambarTabel);
     pilStok.addEventListener("change", gambarTabel);
     pilED.addEventListener("change", gambarTabel);
+    pilUrut.addEventListener("change", function () { try { localStorage.setItem("lplpo_stok_urut", pilUrut.value); } catch (e) {} gambarTabel(); });
     gambarTabel();
   }
 
