@@ -290,43 +290,62 @@ function renderHistori() {
     }
   }
 
-  // ---- Ubah tanggal massal untuk satu grup (tanggal + unit) ----
-  function bukaModalUbahTanggalGrup(grup, tglLama, unitObj) {
-    var modal = buatModal("Ubah tanggal");
+  // ---- Ubah massal untuk satu grup (tanggal + unit): tanggal dan/atau unit ----
+  function bukaModalUbahGrup(grup, tglLama, unitObj, unitMap) {
+    var modal = buatModal("Ubah grup mutasi");
     var kotak = modal.kotak;
     var jenis = grup[0] && grup[0].jenis;
+    var tipeUnit = jenis === "masuk" ? "sumber" : "penerima";
     var tglAwal = String(tglLama).slice(0, 10);
-    var tglObj = buatInputTanggal(tglAwal, function () {}, { label: "Tanggal baru", id: "gt-tgl" });
+    var unitAwal = grup[0] && grup[0].unit;
+    var tglObj = buatInputTanggal(tglAwal, function () {}, { label: "Tanggal", id: "gt-tgl" });
+    // Unit tujuan dibatasi ke tipe yang sama (sumber untuk penerimaan, penerima untuk pengeluaran), supaya jenis mutasi tetap sah
+    var pilUnit = el("select", { id: "gt-unit", class: "pilih" });
+    Object.keys(unitMap).map(function (k) { return unitMap[k]; })
+      .filter(function (u) { return u.tipe === tipeUnit && (u.aktif !== false || u.id === unitAwal); })
+      .sort(function (a, b) { return String(a.nama).localeCompare(String(b.nama)); })
+      .forEach(function (u) {
+        var o = el("option", { value: u.id }, u.nama + (u.aktif === false ? " (nonaktif)" : ""));
+        if (u.id === unitAwal) o.selected = true;
+        pilUnit.appendChild(o);
+      });
     var pesan = el("p", { class: "pesan", hidden: true });
     var info = el("p", { style: "margin:0 0 8px" },
       grup.length + " mutasi " + (jenis === "masuk" ? "penerimaan dari " : "pengeluaran ke ") + (unitObj.nama || "?") +
-      " tanggal " + formatTglPanjang(tglLama) + " akan dipindah ke tanggal baru.");
+      " tanggal " + formatTglPanjang(tglLama) + ". Ubah tanggal, unit, atau keduanya; yang tidak diubah dibiarkan.");
     var catatan = el("p", { class: "pudar", style: "margin:0 0 8px;font-size:13px" },
-      "Stok tidak berubah. Bila tanggal pindah ke bulan lain, periksa ulang stockopname bulan yang terkait.");
-    var simpan = el("button", { type: "button", class: "btn btn-utama" }, "Pindahkan " + grup.length + " mutasi");
+      "Stok tidak berubah. Bila tanggal pindah ke bulan lain, periksa ulang stockopname bulan yang terkait. " +
+      "Bila unit dan tanggal tujuan sudah punya mutasi, grup ini akan bergabung dengannya.");
+    var labelSimpan = "Simpan perubahan (" + grup.length + " mutasi)";
+    var simpan = el("button", { type: "button", class: "btn btn-utama" }, labelSimpan);
     var batal = el("button", { type: "button", class: "btn btn-garis" }, "Batal");
     batal.addEventListener("click", modal.tutup);
-    function galat(t) { pesan.textContent = t; pesan.className = "pesan galat"; pesan.hidden = false; simpan.disabled = false; simpan.textContent = "Pindahkan " + grup.length + " mutasi"; }
+    function galat(t) { pesan.textContent = t; pesan.className = "pesan galat"; pesan.hidden = false; simpan.disabled = false; simpan.textContent = labelSimpan; }
     kotak.appendChild(el("div", { class: "mob-form" }, [
       info,
-      el("div", { class: "field" }, [el("label", { "for": "gt-tgl" }, "Tanggal baru"), tglObj.el]),
+      el("div", { class: "field" }, [el("label", { "for": "gt-tgl" }, "Tanggal"), tglObj.el]),
+      el("div", { class: "field" }, [el("label", { "for": "gt-unit" }, jenis === "masuk" ? "Unit sumber" : "Unit tujuan"), pilUnit]),
       catatan, pesan,
       el("div", { class: "mob-aksi" }, [simpan, batal])
     ]));
     simpan.addEventListener("click", function () {
       var v = tglObj.getValue();
-      if (!v) { galat("Isi tanggal baru lengkap (dd/mm/yyyy)."); return; }
+      if (!v) { galat("Isi tanggal lengkap (dd/mm/yyyy)."); return; }
       var p = v.split("-"), y = +p[0], mo = +p[1], d = +p[2];
       if (!y || mo < 1 || mo > 12 || d < 1 || d > new Date(y, mo, 0).getDate()) { galat("Tanggal tidak valid."); return; }
-      if (v === tglAwal) { galat("Tanggalnya sama dengan yang sekarang."); return; }
+      var ubahTgl = v !== tglAwal, ubahUnit = pilUnit.value && pilUnit.value !== unitAwal;
+      if (!ubahTgl && !ubahUnit) { galat("Belum ada yang diubah."); return; }
+      var data = {};
+      if (ubahTgl) data.tanggal = v;
+      if (ubahUnit) data.unit = pilUnit.value;
       simpan.disabled = true; batal.disabled = true; pesan.hidden = true;
       var selesai = 0;
       antrianSeri(grup.map(function (m) {
         return function () {
-          return LPLPO.ubah("mutasi", m.id, { tanggal: v }).then(function () {
+          return LPLPO.ubah("mutasi", m.id, data).then(function () {
             selesai++;
-            simpan.textContent = "Memindahkan " + selesai + " / " + grup.length + "...";
-            tandaiPerluPeriksaSO(m.obat || (m.expand && m.expand.obat && m.expand.obat.id));
+            simpan.textContent = "Menyimpan " + selesai + " / " + grup.length + "...";
+            if (ubahTgl) tandaiPerluPeriksaSO(m.obat || (m.expand && m.expand.obat && m.expand.obat.id));
           });
         };
       })).then(function () {
@@ -355,7 +374,7 @@ function renderHistori() {
       .sort(function (a, b) { return b.localeCompare(a); });
 
     var ikonPlusSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-    var ikonKalenderSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+    var ikonEditGrupSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
     var ikonPrintSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>';
 
     var listEl = el("div", { class: "hist-list" });
@@ -427,16 +446,16 @@ function renderHistori() {
             cetakTandaTerimaHistori(grpSnap, tglSnap, unitSnap, jenisSnap);
           });
         })(grup, tgl, unitObj, jenis);
-        // Ubah tanggal massal: semua mutasi di grup (tanggal + unit) ini dipindah ke tanggal lain
-        var btnTanggalUnit = el("button", { type: "button", class: "hist-btn-tool", title: "Ubah tanggal semua mutasi di grup ini", "aria-label": "Ubah tanggal grup" });
-        btnTanggalUnit.innerHTML = ikonKalenderSVG;
+        // Ubah massal: semua mutasi di grup (tanggal + unit) ini dipindah ke tanggal dan/atau unit lain
+        var btnEditGrup = el("button", { type: "button", class: "hist-btn-tool", title: "Ubah tanggal atau unit semua mutasi di grup ini", "aria-label": "Ubah grup" });
+        btnEditGrup.innerHTML = ikonEditGrupSVG;
         (function (grpSnap, tglSnap, unitSnap) {
-          btnTanggalUnit.addEventListener("click", function (e) {
+          btnEditGrup.addEventListener("click", function (e) {
             e.stopPropagation();
-            bukaModalUbahTanggalGrup(grpSnap, tglSnap, unitSnap);
+            bukaModalUbahGrup(grpSnap, tglSnap, unitSnap, unitMap);
           });
         })(grup, tgl, unitObj);
-        var toolsUnit = el("div", { class: "hist-header-tools" }, [btnTambahUnit, btnTanggalUnit, btnPrintUnit]);
+        var toolsUnit = el("div", { class: "hist-header-tools" }, [btnTambahUnit, btnEditGrup, btnPrintUnit]);
 
         var barisUnitBtn = el("button", { type: "button", class: "hist-baris-unit" }, [
           ikonUnit,

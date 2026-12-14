@@ -12,11 +12,16 @@ var isi = document.getElementById("isi");
 var menu = document.getElementById("menu");
 
 // ---------- Pembantu ----------
+var _urutNamaField = 0;
 function el(tag, atribut, anak) {
   var e = document.createElement(tag);
   for (var k in atribut || {}) {
     if (k === "class") e.className = atribut[k];
     else e.setAttribute(k, atribut[k]);
+  }
+  // Kolom isian tanpa id/name diberi name otomatis (peringatan "form field should have an id or name" di Chrome Issues)
+  if ((tag === "input" || tag === "select" || tag === "textarea") && !e.id && !e.getAttribute("name")) {
+    e.setAttribute("name", "f" + (++_urutNamaField));
   }
   [].concat(anak || []).forEach(function (a) {
     e.appendChild(typeof a === "string" ? document.createTextNode(a) : a);
@@ -201,9 +206,9 @@ function buatInputTanggal(nilaiAwal, onChange, opts) {
   tombolKal.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
 
   // Input date tersembunyi untuk native picker
-  var inpNative = el("input", { type: "date", class: "tgl-inp-native", tabindex: "-1", "aria-hidden": "true" });
+  var inpNative = el("input", { type: "date", class: "tgl-inp-native", tabindex: "-1", "aria-label": "Pilih tanggal dari kalender" });
   // Pemilih BULAN (untuk ED): dipakai bila opts.pilihBulan() bernilai true, mis. saat kolom tanggal disembunyikan.
-  var inpNativeBulan = el("input", { type: "month", class: "tgl-inp-native", tabindex: "-1", "aria-hidden": "true" });
+  var inpNativeBulan = el("input", { type: "month", class: "tgl-inp-native", tabindex: "-1", "aria-label": "Pilih bulan dari kalender" });
   tombolKal.addEventListener("click", function () {
     var modeBulan = !!(opts.pilihBulan && opts.pilihBulan());
     var target = modeBulan ? inpNativeBulan : inpNative;
@@ -358,8 +363,10 @@ function buatModalObatBaru(obatList, onBerhasil) {
     if (!o.kelompok) chkKelompok.checked = false;
     hitungSaran();
   }, { tampilToggleNonaktif: false });
+  var inpInduk = cariInduk.querySelector("input");
+  if (inpInduk) inpInduk.id = "mob-induk";
   var fieldInduk = el("div", { class: "field", hidden: true }, [
-    el("label", {}, "Buffer dari obat *"), cariInduk, infoInduk, barisKelompok
+    el("label", { "for": "mob-induk" }, "Buffer dari obat *"), cariInduk, infoInduk, barisKelompok
   ]);
 
   // Saran kode otomatis: diisi ke kolom Kode begitu kategori dipilih (boleh diubah)
