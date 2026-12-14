@@ -194,7 +194,6 @@ function daftarObat(area) {
       { judul: "Kode", isi: function (b) { return b.kode; } },
       { judul: "Kategori", isi: function (b) { return lencanaKategori(b.expand && b.expand.kategori); } },
       { judul: "Satuan", isi: function (b) { return b.satuan; } },
-      { judul: "Pengelolaan", isi: function (b) { return b.pakai_batch ? "Per batch" : "Tanpa batch"; } },
       { judul: "Status", isi: function (b) { return tombolAktifMaster("daftar_obat", b); } },
       { judul: "Ubah", isi: function (b) {
         var t = el("button", { type: "button", class: "btn btn-garis" }, "Ubah");
@@ -228,8 +227,6 @@ function daftarObat(area) {
       { kunci: "kategori", label: "Kategori", jenis: "pilih", wajib: true,
         opsi: daftarKategoriObat.map(function (k) { return [k.id, (k.kode ? k.kode + " - " : "") + k.nama]; }),
         bantuan: "Kode obat tidak ikut berubah bila kategori diganti." },
-      { kunci: "pakai_batch", label: "Dikelola per batch", jenis: "centang",
-        bantuan: "Hanya default di dropdown: dicentang = pilih batch (FEFO), tidak dicentang = Tanpa batch." },
       { kunci: "catatan", label: "Catatan", jenis: "teks" }
     ], muat);
   }

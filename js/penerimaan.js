@@ -98,7 +98,7 @@ function renderPenerimaan() {
         }
         // Ya — tambah baris baru untuk batch kedua
       }
-      state.baris.push({ obatId: o.id, tanpaBatch: !o.pakai_batch, batchId: null, noBatch: "", ed: "", jumlah: "" });
+      state.baris.push({ obatId: o.id, tanpaBatch: false, batchId: null, noBatch: "", ed: "", jumlah: "" });
       gambarBaris();
       // Fokus ke batch select dulu (Tab lanjut ke jumlah)
       setTimeout(function () {
@@ -111,7 +111,7 @@ function renderPenerimaan() {
     tombolObatBaru.addEventListener("click", function () {
       buatModalObatBaru(obatList, function (obatBaru) {
         // Langsung tambahkan ke baris penerimaan
-        state.baris.push({ obatId: obatBaru.id, tanpaBatch: !obatBaru.pakai_batch, batchId: null, noBatch: "", ed: "", jumlah: "" });
+        state.baris.push({ obatId: obatBaru.id, tanpaBatch: false, batchId: null, noBatch: "", ed: "", jumlah: "" });
         gambarBaris();
         setTimeout(function () {
           var sels = tabelArea.querySelectorAll(".pnr-sel-batch");
@@ -143,7 +143,7 @@ function renderPenerimaan() {
 function buatBarisItem(b, idx, obatList, refresh) {
   var obat = obatList.filter(function (o) { return o.id === b.obatId; })[0] || {};
   // Default "Tanpa batch" untuk obat yang tidak dikelola per batch (diset saat baris dibuat)
-  if (b.tanpaBatch === undefined) b.tanpaBatch = !obat.pakai_batch;
+  if (b.tanpaBatch === undefined) b.tanpaBatch = false;
   // Tandai obat nonaktif di label
   var labelTeks = namaObatLabel(obat) || b.obatId;
   if (obat.aktif === false) labelTeks += " ⚠ nonaktif";
@@ -464,8 +464,7 @@ function simpanPenerimaan(state, obatList, tombol, pesan, area) {
   state.baris = state.baris.filter(function (b) { return !b._hapus; });
 
   var valid = state.baris.filter(function (b) {
-    // pakai_batch=false: cukup ada jumlah
-    // pakai_batch=true: harus ada batchId (existing) atau _batchBaru
+    // Harus ada jumlah, dan batchId (existing), _batchBaru, atau "Tanpa batch" yang dipilih sadar
     return b.jumlah && Number(b.jumlah) > 0 && penerimaanBatchOk(b);
   });
 
@@ -477,7 +476,7 @@ function simpanPenerimaan(state, obatList, tombol, pesan, area) {
   var tidakLengkap = state.baris.filter(function (b) {
     if (b._hapus) return false;
     if (!b.jumlah || Number(b.jumlah) < 1) return true;
-    // pakai_batch=true wajib punya batch
+    // Batch (atau Tanpa batch) wajib dipilih
     if (!penerimaanBatchOk(b)) return true;
     return false;
   });

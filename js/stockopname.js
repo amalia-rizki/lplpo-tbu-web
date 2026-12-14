@@ -248,7 +248,7 @@ function ambilCutoffSO(soId) {
 
 // Bangun baris virtual "Tanpa batch" (array objek mirip batch) untuk SO.
 // Dibuat untuk obat aktif yang: punya mutasi tanpa batch s.d. cutoff, atau sudah punya item SO
-// tanpa batch, atau pakai_batch=false. Satu fetch mutasi untuk semua obat.
+// tanpa batch. Satu fetch mutasi untuk semua obat.
 function bangunBatchTanpa(cutoff, obatList, soItems) {
   return daftarSemua("mutasi", {
     perPage: 500, sort: "tanggal,id",
@@ -265,7 +265,7 @@ function bangunBatchTanpa(cutoff, obatList, soItems) {
     var hasil = [];
     obatList.forEach(function (o) {
       if (o.aktif === false) return;
-      if (!ada[o.id] && o.pakai_batch !== false) return;
+      if (!ada[o.id]) return;
       hasil.push({
         id: idBatchTanpa(o.id), _tanpa: true, obat: o.id,
         nomor_batch: "", expired_date: "", stok_awal: 0,
@@ -313,7 +313,7 @@ function tahapHitung(area, soId, lblStatus) {
     var semuaBatch = hasil[0].items.concat(hasil[4]); // batch nyata + baris virtual "Tanpa batch"
     var soItems    = hasil[1].items;
     // Obat aktif yang dikelola per batch tapi belum punya batch: tetap tampil (dengan tombol + Batch)
-    var semuaObat  = hasil[2].items.filter(function (o) { return o.pakai_batch === true; }); // nonaktif disembunyikan lewat checkbox
+    var semuaObat  = hasil[2].items; // nonaktif disembunyikan lewat checkbox
 
     // Index: batchId (atau "tb:<obatId>") → stockopname_item
     var itemIndex = {};
@@ -720,7 +720,7 @@ function bukaTambahBatch(areaSO, soId, obatPreset, onSelesai) {
 
   kotak.appendChild(el("p", { class: "status-koneksi" }, "Memuat daftar obat..."));
 
-  fetchSemua("daftar_obat", { sort: "kode", filter: "aktif=true && pakai_batch=true", expand: "kategori" })
+  fetchSemua("daftar_obat", { sort: "kode", filter: "aktif=true", expand: "kategori" })
     .then(function (l) { return { items: l }; })
     .then(function (dObat) {
       kotak.textContent = "";
@@ -1423,7 +1423,7 @@ function renderDetailItem(area, soId, obatId, soTanggal) {
     // batchObat tetap hanya batch nyata (dipakai popup gabung/tambah mutasi); batchSO = batchObat + baris virtual.
     var batchSO = batchObat.slice();
     var adaTxTanpa = semuaTx.some(function (tx) { return !tx.batch; });
-    if (adaTxTanpa || itemIndex[idBatchTanpa(obatId)] || obat.pakai_batch === false) {
+    if (adaTxTanpa || itemIndex[idBatchTanpa(obatId)]) {
       var saldoTanpa = hitCutoff.tanpaBatch[obatId] || 0;
       batchSO.push({
         id: idBatchTanpa(obatId), _tanpa: true, obat: obatId,

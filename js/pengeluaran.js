@@ -469,11 +469,8 @@ function buatBarisKeluarItem(b, idx, obatList, refresh, state) {
       b._tampilkanLewat = tampilkanLewat;
     }
 
-    // Batch TIDAK dipilih otomatis: admin harus memilih sendiri (urutan dropdown tetap FEFO) supaya
-    // tidak ada batch yang terpilih tanpa disengaja. Hanya obat tanpa pengelolaan batch yang langsung "Tanpa batch".
-    if (!b.batchId && !b.tanpaBatch && !obat.pakai_batch) {
-      b.tanpaBatch = true; b.batchNomor = "Tanpa batch"; b.milikObatId = b.obatId;
-    }
+    // Batch TIDAK dipilih otomatis: admin harus memilih sendiri (urutan dropdown tetap FEFO, "Tanpa batch" selalu
+    // ada sebagai pilihan) supaya tidak ada batch yang terpilih tanpa disengaja.
     setPilihan();
     perbaruiPenanda();
     cekSemua();

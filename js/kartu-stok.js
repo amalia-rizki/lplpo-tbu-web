@@ -431,7 +431,7 @@ function muatKartuStok(obat, areaHasil, opsiMuat) {
     // Stok "Tanpa batch" = saldo mutasi tanpa relasi batch (dari inti bersama)
     var saldoTanpa = kartu.akhir["__tanpa__"] || 0;
     var adaTxTanpa = items.some(function (m) { return !m.batch; });
-    var tampilTanpa = adaTxTanpa || obat.pakai_batch === false;
+    var tampilTanpa = adaTxTanpa;
 
     var batchRincian;
     if (batchAktif.length || tampilTanpa) {
