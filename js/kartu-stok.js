@@ -218,9 +218,35 @@ function renderStokBatch(area) {
     var pilUrut = el("select", { class: "stok-pil", "aria-label": "Urutan batch" }, [
       el("option", { value: "ed" }, "Urut: ED terdekat"),
       el("option", { value: "nama" }, "Urut: Nama obat"),
-      el("option", { value: "kategori" }, "Urut: Kategori (seperti LPLPO)")
+      el("option", { value: "kategori" }, "Urut: Kategori (seperti LPLPO)"),
+      el("option", { value: "mut_awal" }, "Urut: Mutasi pertama (terlama dulu)"),
+      el("option", { value: "mut_akhir" }, "Urut: Mutasi terakhir (terbaru dulu)")
     ]);
-    try { var uTersimpan = localStorage.getItem("lplpo_stok_urut"); if (uTersimpan === "nama" || uTersimpan === "kategori") pilUrut.value = uTersimpan; } catch (e) {}
+    // Tanggal mutasi pertama/terakhir per batch: dimuat hanya saat dibutuhkan (data mutasi besar)
+    var petaMut = null, memuatMut = false;
+    function muatPetaMut(lalu) {
+      if (petaMut) { lalu(); return; }
+      if (memuatMut) return;
+      memuatMut = true;
+      info.textContent = "Memuat tanggal mutasi...";
+      fetchSemua("mutasi", { sort: "tanggal", fields: "id,batch,tanggal" }).then(function (list) {
+        var peta = {};
+        list.forEach(function (m) {
+          if (!m.batch || !m.tanggal) return;
+          var t = String(m.tanggal).slice(0, 10);
+          var e = peta[m.batch];
+          if (!e) peta[m.batch] = { awal: t, akhir: t };
+          else { if (t < e.awal) e.awal = t; if (t > e.akhir) e.akhir = t; }
+        });
+        petaMut = peta; memuatMut = false; lalu();
+      }, function (err) {
+        memuatMut = false;
+        pilUrut.value = "ed";
+        info.textContent = "Gagal memuat mutasi, urutan dikembalikan ke ED.";
+        gambarTabel();
+      });
+    }
+    try { var uTersimpan = localStorage.getItem("lplpo_stok_urut"); if (uTersimpan === "nama" || uTersimpan === "kategori" || uTersimpan === "mut_awal" || uTersimpan === "mut_akhir") pilUrut.value = uTersimpan; } catch (e) {}
     var info = el("span", { class: "pudar stok-info" }, "");
     // Peringatan: batch sudah lewat ED tetapi stoknya masih ada (supaya tidak hilang diam-diam)
     var peringatanLewat = el("div", { class: "pnr-peringatan", hidden: true, style: "margin:0 0 8px" });
@@ -235,6 +261,8 @@ function renderStokBatch(area) {
     function obatDari(b) { return (b.expand && b.expand.obat) || {}; }
 
     function gambarTabel() {
+      var urutMut = pilUrut.value === "mut_awal" || pilUrut.value === "mut_akhir";
+      if (urutMut && !petaMut) { muatPetaMut(gambarTabel); return; }
       var q = inpCari.value.trim().toLowerCase();
       var fs = pilStok.value, fe = pilED.value;
       var sekarang = new Date();
@@ -258,7 +286,19 @@ function renderStokBatch(area) {
       }).sort(function (a, c) {
         var oa = obatDari(a), oc = obatDari(c);
         var ea = a.expired_date || "9999", ec = c.expired_date || "9999";
-        if (pilUrut.value === "nama") {
+        if ((pilUrut.value === "mut_awal" || pilUrut.value === "mut_akhir") && petaMut) {
+          var pa = petaMut[a.id], pc = petaMut[c.id];
+          // Batch tanpa mutasi selalu paling bawah
+          if (!pa !== !pc) return pa ? -1 : 1;
+          if (pa && pc) {
+            var ta = pilUrut.value === "mut_awal" ? pa.awal : pa.akhir;
+            var tc = pilUrut.value === "mut_awal" ? pc.awal : pc.akhir;
+            if (ta !== tc) {
+              if (pilUrut.value === "mut_awal") return ta < tc ? -1 : 1;
+              return ta > tc ? -1 : 1;
+            }
+          }
+        } else if (pilUrut.value === "nama") {
           var dn = (oa.nama_utama || "").localeCompare(oc.nama_utama || "");
           if (dn) return dn;
         } else if (pilUrut.value === "kategori") {
@@ -300,6 +340,12 @@ function renderStokBatch(area) {
           return t;
         } }
       ];
+      if (urutMut) {
+        var jenisMut = pilUrut.value === "mut_awal" ? "awal" : "akhir";
+        kolom.splice(3, 0, { judul: jenisMut === "awal" ? "Mutasi pertama" : "Mutasi terakhir",
+          csv: { judul: [jenisMut === "awal" ? "Mutasi pertama" : "Mutasi terakhir"], nilai: function (b) { var e = petaMut[b.id]; return [e ? e[jenisMut] : ""]; } },
+          isi: function (b) { var e = petaMut[b.id]; return e ? formatTglPendek(e[jenisMut]) : el("span", { class: "pudar" }, "—"); } });
+      }
       var tabel = buatTabel(kolom, tampil);
       wadah.appendChild(tabel);
       barisBisaKlik(tabel, tampil, function (b) { return b.obat; });
