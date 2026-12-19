@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F3F7F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1A16" media="(prefers-color-scheme: dark)">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Permintaan obat | LPLPO TBU</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&family=Public+Sans:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="tema.css">
+<style>
+  /* Halaman permintaan unit (HP): berdiri sendiri, tanpa menu admin */
+  body { padding-bottom: 110px; }
+  .halaman { max-width: 640px; margin: 0 auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 20px; }
+  .kepala { display: flex; flex-direction: column; gap: 2px; }
+  .kepala .merek-kecil { font-size: 14px; color: var(--tinta-pudar); font-weight: 600; }
+  .kepala h1 { font-size: 26px; }
+  .kepala .unit { font-size: 18px; font-weight: 600; color: var(--hijau-teks); }
+  .panel h2 { margin-bottom: 4px; }
+  .panel .ket { margin: 0 0 14px; color: var(--tinta-pudar); font-size: 15px; }
+  .f, .f input, .f select, .f textarea, .f button { font-family: var(--font-form); }
+  .banner { border-radius: var(--radius-kartu); padding: 14px 16px; background: var(--segera-latar); color: var(--segera-teks); font-weight: 600; font-size: 15px; }
+  .banner.info { background: var(--hijau-muda); color: var(--tinta); font-weight: 400; }
+  .banner b { font-weight: 800; }
+  .status-muat { text-align: center; padding: 48px 16px; color: var(--tinta-pudar); }
+  .kotak { border: 1px solid var(--bahaya); border-radius: var(--radius-kartu); padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .kotak p { margin: 0; color: var(--bahaya); font-weight: 600; }
+
+  /* Kalender mini */
+  .kal-kepala { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .kal-kepala .bulan { font-weight: 800; font-size: 17px; }
+  .kal-nav { width: var(--sentuh); height: var(--sentuh); border: 1.5px solid var(--garis-isian); background: var(--kartu); color: var(--tinta); border-radius: var(--radius); font-size: 20px; cursor: pointer; }
+  .kal-nav:disabled { opacity: .35; cursor: default; }
+  .kal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .kal-hari-nama { text-align: center; font-size: 13px; font-weight: 600; color: var(--tinta-pudar); padding: 4px 0; }
+  .kal-sel { position: relative; height: 44px; border: 1.5px solid transparent; border-radius: var(--radius); background: transparent; color: var(--tinta); font-size: 16px; font-weight: 600; cursor: pointer; padding: 0; }
+  .kal-sel.kosong { visibility: hidden; }
+  .kal-sel:hover:not(:disabled) { background: var(--hijau-muda); }
+  .kal-sel.hari-ini { border-color: var(--hijau-teks); }
+  .kal-sel.dipilih, .kal-sel.dipilih:hover { background: var(--hijau); color: #fff; border-color: var(--hijau); }
+  .kal-sel:disabled { color: var(--tinta-pudar); opacity: .45; cursor: not-allowed; font-weight: 400; }
+  .kal-sel.so:disabled { opacity: 1; background: var(--segera-latar); color: var(--segera-teks); text-decoration: line-through; font-weight: 400; }
+  .kal-ket { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--tinta-pudar); }
+  .kal-ket i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .terpilih-teks { margin: 12px 0 0; font-weight: 600; }
+
+  /* Pencarian dan daftar */
+  .baris-cari { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+  .daftar-obat { display: flex; flex-direction: column; border: 1px solid var(--garis); border-radius: var(--radius-kartu); overflow: hidden; }
+  .item { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--garis); background: var(--kartu); }
+  .item:last-child { border-bottom: 0; }
+  .item-atas { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .item-nama { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+  .item-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--tinta-pudar); }
+  .item.habis { background: var(--kertas); }
+  .item.habis .item-nama { color: var(--tinta-pudar); font-weight: 400; }
+  .item .btn { min-height: 40px; padding: 0 14px; font-size: 15px; white-space: nowrap; }
+  .item.dipilih { background: var(--hijau-muda); }
+  .peringatan-ed { color: var(--segera-teks); background: var(--segera-latar); border-radius: 999px; padding: 2px 10px; font-weight: 600; }
+  .tag-habis { background: var(--kertas); border: 1px solid var(--garis); border-radius: 999px; padding: 2px 10px; font-weight: 600; color: var(--tinta-pudar); }
+  .saran { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--tinta-pudar); }
+  .saran .btn { min-height: 34px; padding: 0 12px; font-size: 14px; }
+  .catatan-kecil { color: var(--tinta-pudar); font-size: 13px; margin: 8px 0 0; }
+  .kategori { background: var(--kertas); box-shadow: inset 0 0 0 1px var(--garis); color: var(--tinta); font-size: 12px; padding: 2px 10px; }
+
+  /* Yang diminta */
+  .minta { display: flex; flex-direction: column; gap: 10px; }
+  .minta-baris { border: 1px solid var(--garis); border-radius: var(--radius-kartu); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--kartu); }
+  .minta-baris.salah { border-color: var(--bahaya); }
+  .minta-atas { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .minta-nama { font-weight: 600; overflow-wrap: anywhere; }
+  .minta-isi { display: flex; align-items: center; gap: 10px; }
+  .minta-isi input.jumlah { width: 130px; height: 48px; font-size: 20px; font-weight: 600; text-align: right; padding: 0 12px; border: 1.5px solid var(--garis-isian); border-radius: var(--radius); background: var(--kartu); color: var(--tinta); }
+  .minta-isi .satuan { color: var(--tinta-pudar); font-weight: 600; }
+  .minta-baris input.cat { height: 40px; width: 100%; font-size: 15px; padding: 0 12px; border: 1.5px solid var(--garis-isian); border-radius: var(--radius); background: var(--kartu); color: var(--tinta); }
+  .galat-baris { color: var(--bahaya); font-weight: 600; font-size: 14px; margin: 0; }
+  .tautan { background: none; border: 0; color: var(--hijau-teks); text-decoration: underline; font-size: 14px; padding: 0; cursor: pointer; align-self: flex-start; min-height: 32px; }
+  .kosong-teks { color: var(--tinta-pudar); margin: 0; }
+
+  /* Riwayat */
+  .kiriman { border: 1px solid var(--garis); border-radius: var(--radius-kartu); background: var(--kartu); margin-bottom: 10px; }
+  .kiriman summary { cursor: pointer; padding: 12px 14px; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .kiriman summary::-webkit-details-marker { display: none; }
+  .kiriman .kode { font-weight: 800; font-size: 16px; }
+  .kiriman .meta { color: var(--tinta-pudar); font-size: 13px; }
+  .kiriman ul { margin: 0; padding: 0 14px 12px; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .kiriman li { border-top: 1px solid var(--garis); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+  .lencana.ditolak { background: var(--segera-latar); color: var(--bahaya); }
+  .lencana.menunggu { background: var(--segera-latar); color: var(--segera-teks); }
+
+  /* Bilah kirim tetap di bawah */
+  .bilah { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--kartu); border-top: 1px solid var(--garis); padding: 10px 16px 16px; }
+  .bilah-dalam { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+  .bilah .btn { width: 100%; min-height: 52px; font-size: 17px; }
+  .bilah .btn:disabled { opacity: .55; cursor: default; }
+  .bilah .pesan { text-align: center; }
+
+  /* Sukses */
+  .sukses { text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  .sukses .kode-besar { font-size: 30px; font-weight: 800; letter-spacing: 1px; color: var(--hijau-teks); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="halaman" id="halaman" aria-live="polite">
+  <div class="status-muat" id="muat">Memuat...</div>
+</div>
+<div class="bilah" id="bilah" hidden>
+  <div class="bilah-dalam f">
+    <p id="pesan-kirim" class="pesan" role="alert" hidden></p>
+    <button type="button" class="btn btn-utama" id="tombol-kirim">Kirim permintaan</button>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  "use strict";
+  var cfg = window.LPLPO_CONFIG;
+  var halaman = document.getElementById("halaman");
+  var bilah = document.getElementById("bilah");
+  var tombolKirim = document.getElementById("tombol-kirim");
+  var pesanKirim = document.getElementById("pesan-kirim");
+  var token = "";
+  try { token = (new URLSearchParams(location.search).get("t") || "").trim(); } catch (e) {}
+
+  var info = null;          // jawaban /api/unit/info
+  var dipilih = [];         // [{id, jumlah, catatan, bukaCatatan, galat}]
+  var tenggat = "";         // YYYY-MM-DD
+  var catatanUmum = "";
+  var bulanKal = null;      // {y, m} (m 0-11)
+  var cari = "";
+  var filterKat = "";
+  var MAKS_TAMPIL = 60;
+  var sedangKirim = false;
+
+  // ---------- Pembantu ----------
+  function el(tag, atribut, anak) {
+    var e = document.createElement(tag);
+    for (var k in atribut || {}) {
+      if (k === "class") e.className = atribut[k];
+      else e.setAttribute(k, atribut[k]);
+    }
+    [].concat(anak === undefined || anak === null ? [] : anak).forEach(function (a) {
+      e.appendChild(typeof a === "string" ? document.createTextNode(a) : a);
+    });
+    return e;
+  }
+  function kosongkan(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  var BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  var BULAN_PENDEK = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  function tglIndo(s) {
+    var p = String(s || "").slice(0, 10).split("-");
+    if (p.length !== 3) return "";
+    return Number(p[2]) + " " + BULAN_PENDEK[Number(p[1]) - 1] + " " + p[0];
+  }
+  // "2026-12-18 17:10:00.000Z" (UTC) -> tanggal menurut zona waktu perangkat
+  function tglLokal(s) {
+    var d = new Date(String(s || "").replace(" ", "T"));
+    if (isNaN(d.getTime())) return tglIndo(s);
+    return d.getDate() + " " + BULAN_PENDEK[d.getMonth()] + " " + d.getFullYear();
+  }
+  function dua(n) { return (n < 10 ? "0" : "") + n; }
+  function iso(y, m, d) { return y + "-" + dua(m + 1) + "-" + dua(d); }
+  function angkaId(n) { return Number(n).toLocaleString("id-ID"); }
+  function cariItem(id) {
+    for (var i = 0; i < info.item.length; i++) if (info.item[i].id === id) return info.item[i];
+    return null;
+  }
+  function indeksDipilih(id) {
+    for (var i = 0; i < dipilih.length; i++) if (dipilih[i].id === id) return i;
+    return -1;
+  }
+  // "12,5" atau "12.5" -> 12.5; selain itu NaN
+  function bacaAngka(teks) {
+    var t = String(teks || "").trim().replace(",", ".");
+    if (!/^\d+(\.\d+)?$/.test(t)) return NaN;
+    return Number(t);
+  }
+
+  // ---------- Jaringan ----------
+  function minta(metode, jalur, badan) {
+    var kontrol = new AbortController();
+    var timer = setTimeout(function () { kontrol.abort(); }, cfg.BATAS_WAKTU || 30000);
+    var opsi = { method: metode, signal: kontrol.signal };
+    if (badan) {
+      // text/plain: tidak memicu preflight CORS; server tetap membaca sebagai JSON
+      opsi.headers = { "Content-Type": "text/plain;charset=UTF-8" };
+      opsi.body = JSON.stringify(badan);
+    }
+    return fetch(cfg.API + jalur, opsi).then(function (res) {
+      clearTimeout(timer);
+      return res.text().then(function (teks) {
+        var data = null;
+        try { data = teks ? JSON.parse(teks) : null; } catch (e) {}
+        if (!res.ok) {
+          var err = new Error((data && data.message) || "Gagal");
+          err.status = res.status;
+          err.data = data || {};
+          throw err;
+        }
+        return data;
+      });
+    }, function () {
+      clearTimeout(timer);
+      var err = new Error("Tidak tersambung");
+      err.status = 0;
+      err.data = {};
+      throw err;
+    });
+  }
+  function muatInfo() {
+    return minta("GET", "/api/unit/info?t=" + encodeURIComponent(token));
+  }
+
+  // ---------- Tampilan awal ----------
+  function tampilMuat() {
+    kosongkan(halaman);
+    bilah.hidden = true;
+    var kotak = el("div", { class: "status-muat" }, "Memuat...");
+    halaman.appendChild(kotak);
+    var timer = setTimeout(function () {
+      kotak.textContent = "Server sedang bangun. Tunggu sebentar, biasanya beberapa detik.";
+    }, 4000);
+    return timer;
+  }
+  function tampilGalatMuat(err) {
+    kosongkan(halaman);
+    bilah.hidden = true;
+    var kotak = el("div", { class: "kotak f", role: "alert" });
+    if (err.status === 404) {
+      kotak.appendChild(el("p", {}, "Tautan ini tidak valid atau sudah tidak aktif. Minta tautan yang benar ke apotek Puskesmas."));
+    } else {
+      kotak.appendChild(el("p", {}, err.status === 0
+        ? "Tidak bisa terhubung ke server. Periksa internet, lalu coba lagi."
+        : "Server sedang bermasalah. Coba lagi sebentar."));
+      var t = el("button", { type: "button", class: "btn btn-garis" }, "Coba lagi");
+      t.addEventListener("click", mulai);
+      kotak.appendChild(t);
+    }
+    halaman.appendChild(kotak);
+  }
+
+  // ---------- Aturan tenggat ----------
+  function besar() {
+    var b = info.aturan.batas_item_besar;
+    return b > 0 && dipilih.length > b;
+  }
+  function tglMin() { return besar() ? info.aturan.tenggat_min_besar : info.aturan.tenggat_min; }
+  function rentangSo(tgl) {
+    var r = info.aturan.masa_so || [];
+    for (var i = 0; i < r.length; i++) if (tgl >= r[i].mulai && tgl <= r[i].selesai) return r[i];
+    return null;
+  }
+  function tglBoleh(tgl) {
+    return tgl >= tglMin() && tgl <= info.aturan.tenggat_maks && !rentangSo(tgl);
+  }
+
+  // ---------- Kalender ----------
+  function bangunKalender() {
+    var wadah = el("div", { class: "kal" });
+    var A = info.aturan;
+    var awal = A.tenggat_min.split("-");
+    var akhir = A.tenggat_maks.split("-");
+    var idxMin = Number(awal[0]) * 12 + Number(awal[1]) - 1;
+    var idxMaks = Number(akhir[0]) * 12 + Number(akhir[1]) - 1;
+    if (!bulanKal) bulanKal = { y: Number(awal[0]), m: Number(awal[1]) - 1 };
+    var idx = bulanKal.y * 12 + bulanKal.m;
+
+    var sebelum = el("button", { type: "button", class: "kal-nav", "aria-label": "Bulan sebelumnya" }, "\u2039");
+    var sesudah = el("button", { type: "button", class: "kal-nav", "aria-label": "Bulan berikutnya" }, "\u203A");
+    sebelum.disabled = idx <= idxMin;
+    sesudah.disabled = idx >= idxMaks;
+    function geser(d) {
+      var n = bulanKal.y * 12 + bulanKal.m + d;
+      bulanKal = { y: Math.floor(n / 12), m: n % 12 };
+      gantiKalender();
+    }
+    sebelum.addEventListener("click", function () { geser(-1); });
+    sesudah.addEventListener("click", function () { geser(1); });
+    wadah.appendChild(el("div", { class: "kal-kepala" }, [
+      sebelum,
+      el("div", { class: "bulan", "aria-live": "polite" }, BULAN[bulanKal.m] + " " + bulanKal.y),
+      sesudah
+    ]));
+
+    var grid = el("div", { class: "kal-grid", role: "grid" });
+    ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].forEach(function (h) {
+      grid.appendChild(el("div", { class: "kal-hari-nama" }, h));
+    });
+    var pertama = new Date(Date.UTC(bulanKal.y, bulanKal.m, 1));
+    var geserAwal = (pertama.getUTCDay() + 6) % 7; // Senin = 0
+    var jumlahHari = new Date(Date.UTC(bulanKal.y, bulanKal.m + 1, 0)).getUTCDate();
+    for (var k = 0; k < geserAwal; k++) grid.appendChild(el("button", { type: "button", class: "kal-sel kosong", tabindex: "-1", "aria-hidden": "true" }));
+    var adaSo = false;
+    for (var d = 1; d <= jumlahHari; d++) {
+      (function (hari) {
+        var tgl = iso(bulanKal.y, bulanKal.m, hari);
+        var so = rentangSo(tgl);
+        var boleh = tglBoleh(tgl);
+        var kelas = "kal-sel" + (tgl === A.hari_ini ? " hari-ini" : "") + (tgl === tenggat ? " dipilih" : "") + (so ? " so" : "");
+        var label = hari + " " + BULAN[bulanKal.m] + " " + bulanKal.y + (so ? ", masa stok opname" : "");
+        var b = el("button", { type: "button", class: kelas, "aria-label": label, "aria-pressed": tgl === tenggat ? "true" : "false" }, String(hari));
+        if (so) adaSo = true;
+        if (!boleh) b.disabled = true;
+        else b.addEventListener("click", function () { tenggat = tgl; gantiKalender(); perbaruiBilah(); });
+        grid.appendChild(b);
+      })(d);
+    }
+    wadah.appendChild(grid);
+    var ket = el("div", { class: "kal-ket" });
+    ket.appendChild(el("span", {}, [el("i", { style: "border:1.5px solid var(--hijau-teks)" }), "Hari ini"]));
+    ket.appendChild(el("span", {}, [el("i", { style: "background:var(--hijau)" }), "Dipilih"]));
+    if ((A.masa_so || []).length) ket.appendChild(el("span", {}, [el("i", { style: "background:var(--segera-latar);border:1px solid var(--segera-teks)" }), "Masa stok opname (tidak bisa dipilih)"]));
+    wadah.appendChild(ket);
+    wadah.appendChild(el("p", { class: "terpilih-teks", id: "teks-tenggat" }, tenggat ? "Dibutuhkan sebelum: " + tglIndo(tenggat) : "Belum memilih tanggal."));
+    if (besar()) wadah.appendChild(el("p", { class: "catatan-kecil" }, "Permintaan banyak: tanggal tidak boleh hari ini."));
+    return wadah;
+  }
+  function gantiKalender() {
+    var lama = document.getElementById("wadah-kal");
+    if (!lama) return;
+    kosongkan(lama);
+    lama.appendChild(bangunKalender());
+  }
+
+  // ---------- Daftar obat ----------
+  function urutKategori() {
+    var o = {};
+    for (var i = 0; i < info.kategori.length; i++) o[info.kategori[i].id] = i;
+    return o;
+  }
+  function namaKategori(id) {
+    for (var i = 0; i < info.kategori.length; i++) if (info.kategori[i].id === id) return info.kategori[i].nama;
+    return "";
+  }
+  function tambah(id) {
+    if (indeksDipilih(id) >= 0) return;
+    if (dipilih.length >= info.aturan.batas_item_permintaan) {
+      tampilPesan("Maksimal " + info.aturan.batas_item_permintaan + " item dalam satu permintaan.");
+      return;
+    }
+    dipilih.push({ id: id, jumlah: "", catatan: "", bukaCatatan: false, galat: "" });
+    renderDipilih();
+    renderDaftar();
+    gantiKalender();
+    perbaruiBilah();
+  }
+  function hapus(id) {
+    var i = indeksDipilih(id);
+    if (i < 0) return;
+    dipilih.splice(i, 1);
+    // tanggal yang tadinya sah hanya karena item sedikit tetap sah (batas hanya makin longgar)
+    renderDipilih();
+    renderDaftar();
+    gantiKalender();
+    perbaruiBilah();
+  }
+  function itemTersaring() {
+    var q = cari.toLowerCase().trim();
+    var urut = urutKategori();
+    var hasil = info.item.filter(function (it) {
+      if (filterKat && it.kategori !== filterKat) return false;
+      return !q || it.nama.toLowerCase().indexOf(q) >= 0;
+    });
+    hasil.sort(function (a, b) {
+      var ka = urut[a.kategori] === undefined ? 999 : urut[a.kategori];
+      var kb = urut[b.kategori] === undefined ? 999 : urut[b.kategori];
+      if (ka !== kb) return ka - kb;
+      return a.nama.toLowerCase() < b.nama.toLowerCase() ? -1 : a.nama.toLowerCase() > b.nama.toLowerCase() ? 1 : 0;
+    });
+    return hasil;
+  }
+  function barisItem(it) {
+    var sudah = indeksDipilih(it.id) >= 0;
+    var baris = el("div", { class: "item" + (it.tersedia ? "" : " habis") + (sudah ? " dipilih" : "") });
+    var tombol;
+    if (!it.tersedia) {
+      tombol = el("span", { class: "tag-habis" }, "Habis");
+    } else if (sudah) {
+      tombol = el("button", { type: "button", class: "btn btn-garis", "aria-label": "Hapus " + it.nama + " dari permintaan" }, "\u2713 Dipilih");
+      tombol.addEventListener("click", function () { hapus(it.id); });
+    } else {
+      tombol = el("button", { type: "button", class: "btn btn-utama", "aria-label": "Tambah " + it.nama }, "Tambah");
+      tombol.addEventListener("click", function () { tambah(it.id); });
+    }
+    baris.appendChild(el("div", { class: "item-atas" }, [el("div", { class: "item-nama" }, it.nama), tombol]));
+    var sub = el("div", { class: "item-sub" }, [el("span", {}, it.satuan)]);
+    var kn = namaKategori(it.kategori);
+    if (kn) sub.appendChild(el("span", { class: "kategori" }, kn));
+    if (it.tersedia && it.ed_dekat) sub.appendChild(el("span", { class: "peringatan-ed" }, "\u26A0 Stok terbatas, hampir kedaluwarsa"));
+    baris.appendChild(sub);
+    if (!it.tersedia && it.saran && it.saran.length) {
+      var s = el("div", { class: "saran" }, ["Alternatif:"]);
+      it.saran.forEach(function (sid) {
+        var alt = cariItem(sid);
+        if (!alt) return;
+        var b = el("button", { type: "button", class: "btn btn-garis" }, (indeksDipilih(sid) >= 0 ? "\u2713 " : "+ ") + alt.nama);
+        b.addEventListener("click", function () { if (indeksDipilih(sid) < 0) tambah(sid); });
+        s.appendChild(b);
+      });
+      baris.appendChild(s);
+    }
+    return baris;
+  }
+  function renderDaftar() {
+    var w = document.getElementById("daftar-obat");
+    if (!w) return;
+    kosongkan(w);
+    var hasil = itemTersaring();
+    if (hasil.length === 0) {
+      w.appendChild(el("div", { class: "item" }, el("span", { class: "kosong-teks" }, "Tidak ada obat yang cocok.")));
+    }
+    for (var i = 0; i < hasil.length && i < MAKS_TAMPIL; i++) w.appendChild(barisItem(hasil[i]));
+    var n = document.getElementById("info-hasil");
+    if (n) n.textContent = hasil.length > MAKS_TAMPIL
+      ? "Menampilkan " + MAKS_TAMPIL + " dari " + hasil.length + " obat. Ketik nama untuk mempersempit."
+      : hasil.length + " obat";
+  }
+
+  // ---------- Yang diminta ----------
+  function renderDipilih() {
+    var w = document.getElementById("minta");
+    if (!w) return;
+    kosongkan(w);
+    var judul = document.getElementById("judul-minta");
+    if (judul) judul.textContent = "2. Obat yang diminta" + (dipilih.length ? " (" + dipilih.length + ")" : "");
+    if (dipilih.length === 0) {
+      w.appendChild(el("p", { class: "kosong-teks" }, "Belum ada. Pilih obat dari daftar di bawah."));
+      return;
+    }
+    dipilih.forEach(function (d) {
+      var it = cariItem(d.id);
+      var nama = it ? it.nama : "(tidak tersedia)";
+      var satuan = it ? it.satuan : "";
+      var baris = el("div", { class: "minta-baris" + (d.galat ? " salah" : "") });
+      var hapusBtn = el("button", { type: "button", class: "btn btn-bahaya", "aria-label": "Hapus " + nama }, "Hapus");
+      hapusBtn.addEventListener("click", function () { hapus(d.id); });
+      baris.appendChild(el("div", { class: "minta-atas" }, [el("div", { class: "minta-nama" }, nama), hapusBtn]));
+      var inp = el("input", {
+        type: "text", inputmode: "decimal", autocomplete: "off", class: "jumlah", "data-id": d.id,
+        "aria-label": "Jumlah " + nama, placeholder: "0", name: "jumlah-" + d.id
+      });
+      inp.value = d.jumlah;
+      inp.addEventListener("input", function () { d.jumlah = inp.value; d.galat = ""; baris.classList.remove("salah"); var g = baris.querySelector(".galat-baris"); if (g) g.remove(); perbaruiBilah(); });
+      baris.appendChild(el("div", { class: "minta-isi" }, [inp, el("span", { class: "satuan" }, satuan)]));
+      if (d.bukaCatatan) {
+        var cat = el("input", { type: "text", class: "cat", maxlength: String(info.aturan.catatan_maks || 300), placeholder: "Catatan untuk item ini (opsional)", "aria-label": "Catatan " + nama, name: "catatan-" + d.id });
+        cat.value = d.catatan;
+        cat.addEventListener("input", function () { d.catatan = cat.value; });
+        baris.appendChild(cat);
+      } else {
+        var tc = el("button", { type: "button", class: "tautan" }, d.catatan ? "Ubah catatan" : "Tambah catatan");
+        tc.addEventListener("click", function () { d.bukaCatatan = true; renderDipilih(); });
+        baris.appendChild(tc);
+      }
+      if (d.galat) baris.appendChild(el("p", { class: "galat-baris", role: "alert" }, d.galat));
+      w.appendChild(baris);
+    });
+  }
+
+  // ---------- Riwayat ----------
+  function renderRiwayat() {
+    var w = document.getElementById("riwayat");
+    if (!w) return;
+    kosongkan(w);
+    var rows = info.permintaan || [];
+    if (rows.length === 0) {
+      w.appendChild(el("p", { class: "kosong-teks" }, "Belum ada permintaan."));
+      return;
+    }
+    var urut = [];
+    var peta = {};
+    rows.forEach(function (r) {
+      var k = r.kiriman || r.id;
+      if (!peta[k]) { peta[k] = { kode: r.kiriman || "-", dibuat: r.dibuat, tenggat: r.tenggat, baris: [] }; urut.push(peta[k]); }
+      peta[k].baris.push(r);
+    });
+    var tampilSemua = w.getAttribute("data-semua") === "1";
+    var batasGrup = 5;
+    urut.forEach(function (g, gi) {
+      if (!tampilSemua && gi >= batasGrup) return;
+      var menunggu = g.baris.filter(function (r) { return r.status === "pending"; }).length;
+      var ringkas = menunggu === g.baris.length ? "Menunggu diproses" : menunggu > 0 ? menunggu + " item menunggu" : "Sudah diproses";
+      var det = el("details", { class: "kiriman f" });
+      var meta = tglLokal(g.dibuat) + " \u2022 " + g.baris.length + " item" + (g.tenggat ? " \u2022 butuh sebelum " + tglIndo(g.tenggat) : "") + " \u2022 " + ringkas;
+      det.appendChild(el("summary", {}, [el("span", { class: "kode" }, g.kode), el("span", { class: "meta" }, meta)]));
+      var ul = el("ul", {});
+      g.baris.forEach(function (r) {
+        var li = el("li", {});
+        var status = r.status === "selesai" ? el("span", { class: "lencana aman" }, "Selesai")
+          : r.status === "ditolak" ? el("span", { class: "lencana ditolak" }, "Ditolak")
+          : el("span", { class: "lencana menunggu" }, "Menunggu");
+        li.appendChild(el("div", { class: "item-atas" }, [el("span", { class: "item-nama" }, r.nama), status]));
+        var teks = "Diminta " + angkaId(r.jumlah_minta) + " " + (r.satuan || "");
+        if (r.status === "selesai") teks += " \u2022 diberi " + angkaId(r.jumlah_beri) + " " + (r.satuan || "");
+        li.appendChild(el("div", { class: "item-sub" }, teks));
+        if (r.status === "ditolak" && r.alasan) li.appendChild(el("div", { class: "item-sub" }, "Alasan: " + r.alasan));
+        if (r.catatan) li.appendChild(el("div", { class: "item-sub" }, "Catatan: " + r.catatan));
+        ul.appendChild(li);
+      });
+      det.appendChild(ul);
+      w.appendChild(det);
+    });
+    if (!tampilSemua && urut.length > batasGrup) {
+      var lagi = el("button", { type: "button", class: "btn btn-garis" }, "Tampilkan semua (" + urut.length + " permintaan)");
+      lagi.addEventListener("click", function () { w.setAttribute("data-semua", "1"); renderRiwayat(); });
+      w.appendChild(lagi);
+    }
+  }
+
+  // ---------- Bilah kirim ----------
+  function tampilPesan(teks) {
+    if (!teks) { pesanKirim.hidden = true; return; }
+    pesanKirim.textContent = teks;
+    pesanKirim.className = "pesan galat";
+    pesanKirim.hidden = false;
+  }
+  function perbaruiBilah() {
+    tampilPesan("");
+    tombolKirim.disabled = sedangKirim;
+    tombolKirim.textContent = sedangKirim ? "Mengirim..." : (dipilih.length ? "Kirim permintaan (" + dipilih.length + " item)" : "Kirim permintaan");
+  }
+  var ALASAN = {
+    habis: "Stok baru saja habis.",
+    tidak_ditemukan: "Obat ini tidak tersedia lagi untuk unit Anda.",
+    jumlah_tidak_valid: "Jumlah tidak valid.",
+    duplikat_atau_kosong: "Obat ini terpilih dua kali."
+  };
+  function periksa() {
+    if (dipilih.length === 0) return "Pilih minimal satu obat.";
+    if (!tenggat) return "Pilih tanggal kebutuhan terlebih dahulu.";
+    if (!tglBoleh(tenggat)) return "Tanggal kebutuhan tidak sah. Pilih tanggal lain.";
+    var salah = false;
+    dipilih.forEach(function (d) {
+      var n = bacaAngka(d.jumlah);
+      d.galat = "";
+      if (!isFinite(n) || !(n > 0)) { d.galat = "Isi jumlah dengan angka lebih dari 0."; salah = true; }
+      else if (n > info.aturan.batas_jumlah_per_item) { d.galat = "Jumlah terlalu besar (maksimal " + angkaId(info.aturan.batas_jumlah_per_item) + ")."; salah = true; }
+    });
+    if (salah) { renderDipilih(); return "Periksa jumlah yang belum benar."; }
+    return "";
+  }
+  function kirim() {
+    if (sedangKirim) return;
+    var m = periksa();
+    if (m) { tampilPesan(m); var s = document.querySelector(".minta-baris.salah"); if (s && s.scrollIntoView) s.scrollIntoView({ block: "center" }); return; }
+    sedangKirim = true;
+    perbaruiBilah();
+    var badan = {
+      tenggat: tenggat,
+      catatan: catatanUmum.trim(),
+      item: dipilih.map(function (d) { return { id: d.id, jumlah: bacaAngka(d.jumlah), catatan: d.catatan.trim() }; })
+    };
+    minta("POST", "/api/unit/permintaan?t=" + encodeURIComponent(token), badan).then(function (hasil) {
+      sedangKirim = false;
+      var terkirim = dipilih.length;
+      var tglTerkirim = tenggat;
+      dipilih = []; tenggat = ""; catatanUmum = ""; cari = ""; filterKat = "";
+      tampilSukses(hasil.kode, terkirim, tglTerkirim);
+    }, function (err) {
+      sedangKirim = false;
+      perbaruiBilah();
+      var d = err.data || {};
+      if (err.status === 0) { tampilPesan("Tidak bisa terhubung. Permintaan belum terkirim. Coba lagi."); return; }
+      if (err.status === 400 && d.galat && d.galat.length) {
+        d.galat.forEach(function (g) {
+          var i = indeksDipilih(g.id);
+          if (i >= 0) dipilih[i].galat = ALASAN[g.alasan] || "Item ini tidak bisa diminta.";
+        });
+        renderDipilih();
+        tampilPesan("Sebagian item tidak bisa diminta. Tidak ada yang terkirim. Periksa tanda merah.");
+        muatInfo().then(function (baru) { info = baru; renderDaftar(); });
+        return;
+      }
+      if (err.status === 400 && d.galat_tenggat) {
+        if (d.galat_tenggat === "masa_so" || d.galat_tenggat === "di_luar_rentang") tenggat = "";
+        muatInfo().then(function (baru) { info = baru; gantiKalender(); renderBannerSo(); }, function () {});
+        tampilPesan(d.message || "Tanggal kebutuhan tidak sah.");
+        return;
+      }
+      if (err.status === 404) { tampilGalatMuat(err); return; }
+      tampilPesan(d.message || (err.status === 429 ? "Terlalu banyak permintaan. Coba lagi nanti." : "Gagal mengirim. Coba lagi sebentar."));
+    });
+  }
+  tombolKirim.addEventListener("click", kirim);
+
+  // ---------- Layar sukses ----------
+  function tampilSukses(kode, n, tgl) {
+    kosongkan(halaman);
+    bilah.hidden = true;
+    var kotak = el("section", { class: "panel f sukses", role: "status" });
+    kotak.appendChild(el("h2", {}, "Permintaan terkirim"));
+    kotak.appendChild(el("div", { class: "kode-besar" }, kode));
+    kotak.appendChild(el("p", { class: "ket" }, n + " item \u2022 dibutuhkan sebelum " + tglIndo(tgl) + ". Simpan kode ini. Status permintaan bisa dilihat lagi di halaman ini."));
+    var b = el("button", { type: "button", class: "btn btn-utama" }, "Buat permintaan baru");
+    b.addEventListener("click", mulai);
+    kotak.appendChild(b);
+    halaman.appendChild(kotak);
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- Banner SO ----------
+  function renderBannerSo() {
+    var w = document.getElementById("banner-so");
+    if (!w) return;
+    kosongkan(w);
+    var b = info.aturan.so_banner;
+    if (!b || !b.tampil) return;
+    var teks = b.sedang_berlangsung
+      ? "Sedang masa stok opname (" + tglIndo(b.mulai) + " sampai " + tglIndo(b.selesai) + "). "
+      : "Stok opname dimulai " + tglIndo(b.mulai) + " sampai " + tglIndo(b.selesai) + ". ";
+    w.appendChild(el("div", { class: "banner", role: "note" }, [
+      el("b", {}, "Info: "), teks,
+      "Permintaan tetap bisa dikirim, tetapi tanggal kebutuhan tidak bisa dipilih pada masa itu."
+    ]));
+  }
+
+  // ---------- Halaman utama ----------
+  function susun() {
+    kosongkan(halaman);
+    var kepala = el("header", { class: "kepala" }, [
+      el("span", { class: "merek-kecil" }, "LPLPO TBU \u2022 Puskesmas Tambang Ulang"),
+      el("h1", {}, "Permintaan obat"),
+      el("span", { class: "unit" }, info.unit.nama)
+    ]);
+    halaman.appendChild(kepala);
+    halaman.appendChild(el("div", { id: "banner-so" }));
+
+    // 1. Tanggal
+    var p1 = el("section", { class: "panel f", "aria-labelledby": "j-tgl" }, [
+      el("h2", { id: "j-tgl" }, "1. Kapan dibutuhkan?"),
+      el("p", { class: "ket" }, "Pilih tanggal paling lambat obat harus sudah ada."),
+      el("div", { id: "wadah-kal" })
+    ]);
+    halaman.appendChild(p1);
+
+    // 2. Yang diminta
+    var p2 = el("section", { class: "panel f", "aria-labelledby": "judul-minta" }, [
+      el("h2", { id: "judul-minta" }, "2. Obat yang diminta"),
+      el("p", { class: "ket" }, "Isi jumlah dengan angka. Jumlah yang janggal akan dikonfirmasi oleh apotek."),
+      el("div", { class: "minta", id: "minta" })
+    ]);
+    halaman.appendChild(p2);
+
+    // 3. Daftar obat
+    var cariInp = el("input", { type: "search", id: "cari", placeholder: "Cari nama obat...", autocomplete: "off", "aria-label": "Cari nama obat", name: "cari" });
+    cariInp.value = cari;
+    var timerCari = null;
+    cariInp.addEventListener("input", function () {
+      clearTimeout(timerCari);
+      timerCari = setTimeout(function () { cari = cariInp.value; renderDaftar(); }, 150);
+    });
+    var selKat = el("select", { id: "kat", "aria-label": "Kategori obat", name: "kat" }, [el("option", { value: "" }, "Semua kategori")]);
+    info.kategori.forEach(function (k) { selKat.appendChild(el("option", { value: k.id }, k.nama)); });
+    selKat.value = filterKat;
+    selKat.addEventListener("change", function () { filterKat = selKat.value; renderDaftar(); });
+    var p3 = el("section", { class: "panel f", "aria-labelledby": "j-daftar" }, [
+      el("h2", { id: "j-daftar" }, "3. Tambah obat"),
+      el("p", { class: "ket" }, "Obat berwarna abu-abu sedang habis dan tidak bisa diminta."),
+      el("div", { class: "baris-cari field" }, [cariInp, selKat]),
+      el("div", { class: "daftar-obat", id: "daftar-obat" }),
+      el("p", { class: "catatan-kecil", id: "info-hasil" })
+    ]);
+    halaman.appendChild(p3);
+
+    // Catatan umum
+    var cu = el("textarea", { id: "catatan-umum", rows: "2", maxlength: String(info.aturan.catatan_maks || 300), placeholder: "Catatan untuk apotek (opsional)", name: "catatan-umum", style: "height:auto;padding:10px 12px;" });
+    cu.value = catatanUmum;
+    cu.addEventListener("input", function () { catatanUmum = cu.value; });
+    halaman.appendChild(el("section", { class: "panel f field" }, [el("label", { for: "catatan-umum" }, "Catatan umum"), cu]));
+
+    // Riwayat
+    halaman.appendChild(el("section", { class: "panel f", "aria-labelledby": "j-riw" }, [
+      el("h2", { id: "j-riw" }, "Permintaan saya"),
+      el("p", { class: "ket" }, "Status permintaan terakhir dari unit ini."),
+      el("div", { id: "riwayat" })
+    ]));
+
+    renderBannerSo();
+    gantiKalender();
+    renderDipilih();
+    renderDaftar();
+    renderRiwayat();
+    bilah.hidden = false;
+    perbaruiBilah();
+  }
+
+  function mulai() {
+    if (!token || token.length < 16) { tampilGalatMuat({ status: 404 }); return; }
+    var timer = tampilMuat();
+    muatInfo().then(function (d) {
+      clearTimeout(timer);
+      info = d;
+      // Pastikan aturan opsional punya nilai bawaan agar halaman tidak rusak
+      info.aturan.masa_so = info.aturan.masa_so || [];
+      info.aturan.batas_item_permintaan = info.aturan.batas_item_permintaan || 30;
+      info.aturan.batas_jumlah_per_item = info.aturan.batas_jumlah_per_item || 1000000;
+      bulanKal = null;
+      dipilih = [];
+      tenggat = "";
+      susun();
+    }, function (err) {
+      clearTimeout(timer);
+      tampilGalatMuat(err);
+    });
+  }
+  mulai();
+})();
+</script>
+</body>
+</html>
