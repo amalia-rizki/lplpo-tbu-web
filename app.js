@@ -18,7 +18,7 @@ var DAFTAR_HALAMAN = [
   { id: "penerimaan",  menu: "Penerimaan",       judul: "Penerimaan obat",      render: renderPenerimaan },
   { id: "pengeluaran", menu: "Pengeluaran",      judul: "Pengeluaran obat",     render: renderPengeluaran },
   { id: "histori",     menu: "Histori mutasi",   judul: "Histori mutasi",       render: renderHistori },
-  { id: "permintaan",  menu: "Permintaan",       judul: "Permintaan dari unit", info: "Periksa permintaan unit, lalu ubah menjadi pengeluaran." },
+  { id: "permintaan",  menu: "Permintaan",       judul: "Permintaan dari unit", render: renderPermintaan },
   { id: "stockopname", menu: "Stockopname",      judul: "Stockopname",          render: renderStockopname },
   { id: "stok",        menu: "Stok",             judul: "Stok",                 render: renderStok },
   { id: "laporan",     menu: "Laporan LPLPO",    judul: "Laporan LPLPO",        info: "Susun laporan bulanan dan ekspor ke Excel." },

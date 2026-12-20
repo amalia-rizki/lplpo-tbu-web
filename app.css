@@ -1206,3 +1206,6 @@ tr.ks-tr-masuk td:last-child { color: var(--tinta); }
 
 /* Pencarian obat di dalam form/modal (susunan kolom): flex-basis 220px sebelumnya menjadi TINGGI kotak */
 .field .cari-obat-bungkus { flex: none; }
+
+/* Kolom "Diminta" pada pengeluaran dari permintaan unit */
+.pnr-diminta { flex: 0 0 auto; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: var(--garis); color: var(--tinta); white-space: nowrap; }
