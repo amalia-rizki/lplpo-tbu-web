@@ -306,7 +306,7 @@
     if (tenggat && !kalTerbuka) {
       var ub = el("button", { type: "button", class: "btn btn-garis btn-kecil" }, "Ubah tanggal");
       ub.addEventListener("click", function () { kalTerbuka = true; gantiKalender(); });
-      wadah.appendChild(el("div", { class: "kal-ringkas" }, [el("p", { class: "terpilih-teks", id: "teks-tenggat" }, "Dibutuhkan sebelum: " + tglIndo(tenggat)), ub]));
+      wadah.appendChild(el("div", { class: "kal-ringkas" }, [el("p", { class: "terpilih-teks", id: "teks-tenggat" }, "Diperlukan sebelum: " + tglIndo(tenggat)), ub]));
       if (besar()) wadah.appendChild(el("p", { class: "catatan-kecil" }, "Permintaan banyak: tanggal tidak boleh hari ini."));
       return wadah;
     }
@@ -367,7 +367,7 @@
     ket.appendChild(el("span", {}, [el("i", { style: "background:var(--kertas);border:1px solid var(--garis)" }), "Minggu/libur tidak bisa dipilih"]));
     wadah.appendChild(ket);
     if (liburBulan.length) wadah.appendChild(el("p", { class: "catatan-kecil" }, "Libur bulan ini: " + liburBulan.map(function (l) { return Number(l.tanggal.slice(8)) + " " + (l.keterangan || "libur"); }).join(", ")));
-    wadah.appendChild(el("p", { class: "terpilih-teks", id: "teks-tenggat" }, tenggat ? "Dibutuhkan sebelum: " + tglIndo(tenggat) : "Belum memilih tanggal."));
+    wadah.appendChild(el("p", { class: "terpilih-teks", id: "teks-tenggat" }, tenggat ? "Diperlukan sebelum: " + tglIndo(tenggat) : "Belum memilih tanggal."));
     if (besar()) wadah.appendChild(el("p", { class: "catatan-kecil" }, "Permintaan banyak: tanggal tidak boleh hari ini."));
     return wadah;
   }
@@ -418,7 +418,17 @@
       if (filterKat && it.kategori !== filterKat) return false;
       return !q || it.nama.toLowerCase().indexOf(q) >= 0;
     });
+    // Peringkat: 0 = nama diawali kata yang dicari, 1 = salah satu kata diawali, 2 = hanya mengandung
+    function peringkat(nama) {
+      if (!q) return 0;
+      var n = nama.toLowerCase();
+      if (n.indexOf(q) === 0) return 0;
+      if (n.indexOf(" " + q) >= 0) return 1;
+      return 2;
+    }
     hasil.sort(function (a, b) {
+      var pa = peringkat(a.nama), pb = peringkat(b.nama);
+      if (pa !== pb) return pa - pb;
       var ka = urut[a.kategori] === undefined ? 999 : urut[a.kategori];
       var kb = urut[b.kategori] === undefined ? 999 : urut[b.kategori];
       if (ka !== kb) return ka - kb;
@@ -486,7 +496,7 @@
     if (!w) return;
     kosongkan(w);
     var judul = document.getElementById("judul-minta");
-    if (judul) judul.textContent = "2. Obat yang diminta" + (dipilih.length ? " (" + dipilih.length + ")" : "");
+    if (judul) judul.textContent = "Obat yang diminta" + (dipilih.length ? " (" + dipilih.length + ")" : "");
     if (dipilih.length === 0) {
       w.appendChild(el("p", { class: "kosong-teks" }, "Belum ada. Pilih obat dari daftar di bawah."));
       return;
@@ -545,7 +555,7 @@
       var menunggu = g.baris.filter(function (r) { return r.status === "pending"; }).length;
       var ringkas = menunggu === g.baris.length ? "Menunggu diproses" : menunggu > 0 ? menunggu + " item menunggu" : "Sudah diproses";
       var det = el("details", { class: "kiriman f" });
-      var meta = tglLokal(g.dibuat) + " \u2022 " + g.baris.length + " item" + (g.tenggat ? " \u2022 butuh sebelum " + tglIndo(g.tenggat) : "") + " \u2022 " + ringkas;
+      var meta = tglLokal(g.dibuat) + " \u2022 " + g.baris.length + " item" + (g.tenggat ? " \u2022 diperlukan sebelum " + tglIndo(g.tenggat) : "") + " \u2022 " + ringkas;
       det.appendChild(el("summary", {}, [el("span", { class: "kode" }, g.kode), el("span", { class: "meta" }, meta)]));
       var ul = el("ul", {});
       g.baris.forEach(function (r) {
@@ -597,8 +607,8 @@
   };
   function periksa() {
     if (dipilih.length === 0) return "Pilih minimal satu obat.";
-    if (!tenggat) return "Pilih tanggal kebutuhan terlebih dahulu.";
-    if (!tglBoleh(tenggat)) return "Tanggal kebutuhan tidak sah. Pilih tanggal lain.";
+    if (!tenggat) return "Pilih tanggal terlebih dahulu.";
+    if (!tglBoleh(tenggat)) return "Tanggal tidak sah. Pilih tanggal lain.";
     var salah = false;
     dipilih.forEach(function (d) {
       var n = bacaAngka(d.jumlah);
@@ -644,7 +654,7 @@
       if (err.status === 400 && d.galat_tenggat) {
         tenggat = ""; kalTerbuka = true;
         muatInfo().then(function (baru) { info = baru; gantiKalender(); renderBannerSo(); }, function () {});
-        tampilPesan(d.message || "Tanggal kebutuhan tidak sah.");
+        tampilPesan(d.message || "Tanggal tidak sah.");
         return;
       }
       if (err.status === 404) { tampilGalatMuat(err); return; }
@@ -661,7 +671,7 @@
     var kotak = el("section", { class: "panel f sukses", role: "status" });
     kotak.appendChild(el("h2", {}, "Permintaan terkirim"));
     kotak.appendChild(el("div", { class: "kode-besar" }, kode));
-    kotak.appendChild(el("p", { class: "ket" }, n + " item \u2022 dibutuhkan sebelum " + tglIndo(tgl) + ". Simpan kode ini. Status permintaan bisa dilihat lagi di halaman ini."));
+    kotak.appendChild(el("p", { class: "ket" }, n + " item \u2022 diperlukan sebelum " + tglIndo(tgl) + ". Simpan kode ini. Status permintaan bisa dilihat lagi di halaman ini."));
     var b = el("button", { type: "button", class: "btn btn-utama" }, "Buat permintaan baru");
     b.addEventListener("click", mulai);
     kotak.appendChild(b);
@@ -681,7 +691,7 @@
       : "Stok opname dimulai " + tglIndo(b.mulai) + " sampai " + tglIndo(b.selesai) + ". ";
     w.appendChild(el("div", { class: "banner", role: "note" }, [
       el("b", {}, "Info: "), teks,
-      "Permintaan tetap bisa dikirim, tetapi tanggal kebutuhan tidak bisa dipilih pada masa itu."
+      "Permintaan tetap bisa dikirim, tetapi tanggal pada masa itu tidak bisa dipilih."
     ]));
   }
 
@@ -729,7 +739,7 @@
     ]));
     halaman.appendChild(el("div", { id: "banner-so" }));
     halaman.appendChild(el("section", { class: "panel f", "aria-labelledby": "j-tgl" }, [
-      el("h2", { id: "j-tgl" }, "Tanggal dibutuhkan"),
+      el("h2", { id: "j-tgl" }, "Diperlukan sebelum tanggal"),
       el("div", { id: "wadah-kal" })
     ]));
     var p = el("section", { class: "panel f" }, [el("h2", {}, "Obat yang diminta"), el("p", { class: "ket" }, "Ubah jumlah atau catatan, atau hapus item yang tidak jadi diminta.")]);
@@ -802,7 +812,7 @@
     });
     if (salah) { renderBarisUbah(); tampilPesan("Periksa jumlah yang belum benar."); return; }
     var tglBaru = tenggat && tenggat !== m.tenggatAsli ? tenggat : "";
-    if (!tenggat) { tampilPesan("Pilih tanggal kebutuhan terlebih dahulu."); return; }
+    if (!tenggat) { tampilPesan("Pilih tanggal terlebih dahulu."); return; }
     if (!ubah.length && !hapus.length && !tglBaru) { tampilPesan("Belum ada yang diubah."); return; }
     if (hapus.length === m.baris.length && m.terkunci.length === 0 && !window.confirm("Semua item dihapus. Permintaan ini akan dibatalkan. Lanjutkan?")) return;
     sedangKirim = true;
@@ -828,7 +838,7 @@
       }
       if (err.status === 400 && d.galat_tenggat) {
         tenggat = ""; kalTerbuka = true; gantiKalender();
-        tampilPesan(d.message || "Tanggal kebutuhan tidak sah.");
+        tampilPesan(d.message || "Tanggal tidak sah.");
         return;
       }
       if (err.status === 404) { keluarUbah("Permintaan tidak ditemukan."); return; }
@@ -850,7 +860,7 @@
 
     // 1. Tanggal
     var p1 = el("section", { class: "panel f", "aria-labelledby": "j-tgl" }, [
-      el("h2", { id: "j-tgl" }, "1. Kapan dibutuhkan?"),
+      el("h2", { id: "j-tgl" }, "Diperlukan sebelum tanggal"),
       el("p", { class: "ket" }, "Pilih tanggal paling lambat obat harus sudah ada."),
       el("div", { id: "wadah-kal" })
     ]);
@@ -858,7 +868,7 @@
 
     // 2. Yang diminta
     var p2 = el("section", { class: "panel f", "aria-labelledby": "judul-minta" }, [
-      el("h2", { id: "judul-minta" }, "2. Obat yang diminta"),
+      el("h2", { id: "judul-minta" }, "Obat yang diminta"),
       el("p", { class: "ket" }, "Isi jumlah dengan angka. Jumlah yang janggal akan dikonfirmasi oleh apotek."),
       el("div", { class: "minta", id: "minta" })
     ]);
@@ -877,7 +887,7 @@
     selKat.value = filterKat;
     selKat.addEventListener("change", function () { filterKat = selKat.value; renderDaftar(); });
     var p3 = el("section", { class: "panel f", "aria-labelledby": "j-daftar" }, [
-      el("h2", { id: "j-daftar" }, "3. Tambah obat"),
+      el("h2", { id: "j-daftar" }, "Tambah obat"),
       el("p", { class: "ket" }, "Obat berwarna abu-abu sedang habis dan tidak bisa diminta."),
       el("div", { class: "baris-cari field" }, [cariInp, selKat]),
       el("div", { class: "daftar-obat", id: "daftar-obat" }),
