@@ -249,6 +249,8 @@ function daftarObat(area) {
         bantuan: "Judul bagian pada laporan LPLPO, mis. OBAT GENERIK atau PROGRAM GIZI. Biasanya diisi dari skrip seed_urutan_lplpo.py." },
       { kunci: "urutan_lplpo", label: "Urutan di LPLPO", jenis: "angka",
         bantuan: "Nomor urut di laporan LPLPO. Boleh desimal untuk menyisipkan, mis. 12,5 = di antara urutan 12 dan 13. Kosong = masuk bagian Belum diurutkan." },
+      { kunci: "sembunyi_lplpo", label: "Sembunyikan dari LPLPO", jenis: "centang",
+        bantuan: "Dicentang = obat ini tidak muncul di halaman LPLPO." },
       { kunci: "catatan", label: "Catatan", jenis: "teks" }
     ], muat);
   }
