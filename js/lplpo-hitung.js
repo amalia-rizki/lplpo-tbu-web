@@ -93,7 +93,7 @@ function hitungLplpo(a) {
 
   var S = {};
   function dapat(id) {
-    return S[id] || (S[id] = { mutAwal: 0, masuk: 0, keluar: 0, ket: 0, perUnit: {}, bulanan: {} });
+    return S[id] || (S[id] = { mutAwal: 0, mutTahun: 0, masuk: 0, keluar: 0, ket: 0, perUnit: {}, bulanan: {} });
   }
   (a.mutasi || []).forEach(function (m) {
     var tgl = (m.tanggal || "").slice(0, 10);
@@ -101,6 +101,7 @@ function hitungLplpo(a) {
     var j = Number(m.jumlah) || 0;
     var masuk = m.jenis === "masuk";
     var s = dapat(m.obat);
+    if (tgl >= a.bulan.slice(0, 4) + "-01-01") s.mutTahun++;
     var u = unitMap[m.unit] || {};
     var nonReguler = u.kategori_unit === "non_reguler";
     if (tgl < mulai) {
@@ -127,11 +128,15 @@ function hitungLplpo(a) {
   (a.kategori || []).forEach(function (k) { katMap[k.id] = k; });
 
   var baris = [];
+  var adaUrutanObat = (a.obat || []).some(function (o) { return Number(o.urutan_lplpo) > 0; });
   (a.obat || []).forEach(function (o) {
     var s = dapat(o.id);
     var stokAwal = (awalBatch[o.id] || 0) + s.mutAwal;
     var ada = stokAwal !== 0 || s.masuk !== 0 || s.keluar !== 0 || s.ket !== 0 || tersimpan[o.id] !== undefined;
     if (!o.aktif && !ada) return;
+    // Obat yang tidak ada di urutan sheet (urutan_lplpo kosong) hanya ditampilkan bila ada stok
+    // atau ada mutasi pada tahun laporan; selain itu tidak perlu muncul di LPLPO.
+    if (adaUrutanObat && !(Number(o.urutan_lplpo) > 0) && !(stokAwal !== 0 || s.mutTahun > 0 || tersimpan[o.id] !== undefined)) return;
     var sisa = stokAwal + s.masuk - s.keluar - s.ket;
     var manual = Number(o.rerata_manual) || 0;
     var rerataOto = rataRata(s, p.rerataBulan);
