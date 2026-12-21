@@ -1209,3 +1209,19 @@ tr.ks-tr-masuk td:last-child { color: var(--tinta); }
 
 /* Kolom "Diminta" pada pengeluaran dari permintaan unit */
 .pnr-diminta { flex: 0 0 auto; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: var(--garis); color: var(--tinta); white-space: nowrap; }
+
+/* LPLPO bulanan */
+.lp-gulung { overflow: auto; max-height: 72vh; border: 1px solid var(--garis); border-radius: 8px; background: var(--kartu); }
+.lp-tabel { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.lp-tabel th, .lp-tabel td { padding: 5px 6px; border-bottom: 1px solid var(--garis); white-space: nowrap; }
+.lp-tabel td:nth-child(2) { white-space: normal; min-width: 220px; }
+.lp-tabel th { position: sticky; top: 0; z-index: 2; background: var(--kartu); text-align: left; border-bottom: 2px solid var(--garis-isian); }
+.lp-tabel th.n, .lp-tabel td.n { text-align: right; }
+.lp-tabel td.tengah { text-align: center; color: inherit; }
+.lp-bagian td { background: var(--garis); font-weight: 700; position: sticky; left: 0; }
+.lp-kurang { color: var(--bahaya); font-weight: 700; }
+.lp-minus { color: var(--bahaya); }
+.lp-inp { width: 84px; text-align: right; font: inherit; padding: 3px 6px; border: 1px solid var(--garis-isian); border-radius: 6px; background: var(--kartu); color: var(--tinta); }
+.lp-inp.lp-salah { border-color: var(--bahaya); background: color-mix(in srgb, var(--bahaya) 12%, transparent); }
+.lp-sel-inp { white-space: nowrap; }
+.lp-tanda { color: var(--hijau-teks); margin-left: 4px; font-size: 11px; }

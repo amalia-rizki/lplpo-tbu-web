@@ -21,7 +21,7 @@ var DAFTAR_HALAMAN = [
   { id: "permintaan",  menu: "Permintaan",       judul: "Permintaan dari unit", render: renderPermintaan },
   { id: "stockopname", menu: "Stockopname",      judul: "Stockopname",          render: renderStockopname },
   { id: "stok",        menu: "Stok",             judul: "Stok",                 render: renderStok },
-  { id: "laporan",     menu: "Laporan LPLPO",    judul: "Laporan LPLPO",        info: "Susun laporan bulanan dan ekspor ke Excel." },
+  { id: "lplpo",       menu: "LPLPO",            judul: "LPLPO",                render: renderLplpo },
   { id: "pengaturan",  menu: "Pengaturan",       judul: "Pengaturan",           render: renderPengaturan }
 ];
 

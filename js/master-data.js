@@ -33,7 +33,7 @@ function tombolAktifMaster(koleksi, rec) {
   return tombol;
 }
 
-// Formulir ubah satu record master. kolom: [{ kunci, label, jenis: teks|pilih|centang, wajib, opsi: [[nilai,label]], bantuan, baca }]
+// Formulir ubah satu record master. kolom: [{ kunci, label, jenis: teks|pilih|centang|angka, wajib, opsi: [[nilai,label]], bantuan, baca }]
 // baca: true = hanya ditampilkan (tidak bisa diubah). Setelah berhasil, onSimpan() dipanggil.
 function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
   var overlay = el("div", { class: "modal-overlay", role: "dialog", "aria-modal": "true", "aria-label": judulModal });
@@ -63,6 +63,10 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
     } else if (k.jenis === "centang") {
       inp = el("input", { type: "checkbox", id: id });
       inp.checked = !!nilai;
+    } else if (k.jenis === "angka") {
+      // Angka opsional: kosong atau 0 = tidak diisi
+      inp = el("input", { type: "text", id: id, class: "mob-inp", autocomplete: "off", inputmode: "decimal" });
+      inp.value = nilai ? String(nilai) : "";
     } else {
       inp = el("input", { type: "text", id: id, class: "mob-inp", autocomplete: "off" });
       inp.value = nilai === undefined || nilai === null ? "" : String(nilai);
@@ -87,6 +91,16 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
       if (k.baca) continue;
       var el1 = kontrol[k.kunci];
       var v = k.jenis === "centang" ? el1.checked : el1.value.trim();
+      if (k.jenis === "angka") {
+        var angka = v === "" ? 0 : Number(v.replace(",", "."));
+        if (!isFinite(angka) || angka < 0) {
+          pesan.textContent = k.label + " harus berupa angka (boleh dikosongkan).";
+          pesan.hidden = false;
+          el1.focus();
+          return;
+        }
+        v = angka;
+      }
       if (k.wajib && v === "") {
         pesan.textContent = k.label + " wajib diisi.";
         pesan.hidden = false;
@@ -227,6 +241,10 @@ function daftarObat(area) {
       { kunci: "kategori", label: "Kategori", jenis: "pilih", wajib: true,
         opsi: daftarKategoriObat.map(function (k) { return [k.id, (k.kode ? k.kode + " - " : "") + k.nama]; }),
         bantuan: "Kode obat tidak ikut berubah bila kategori diganti." },
+      { kunci: "satuan_kemasan", label: "Satuan kemasan (LPLPO)", jenis: "angka",
+        bantuan: "Isi per berapa saran permintaan dibulatkan ke atas (mis. 100 = per box 100). Kosong = dibulatkan ke bilangan bulat." },
+      { kunci: "rerata_manual", label: "Rerata/Bulan manual (LPLPO)", jenis: "angka",
+        bantuan: "Kosong = dihitung otomatis dari pengeluaran beberapa bulan terakhir. Isi bila mau memakai angka sendiri." },
       { kunci: "catatan", label: "Catatan", jenis: "teks" }
     ], muat);
   }
