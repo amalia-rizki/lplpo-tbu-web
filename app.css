@@ -1225,3 +1225,6 @@ tr.ks-tr-masuk td:last-child { color: var(--tinta); }
 .lp-inp.lp-salah { border-color: var(--bahaya); background: color-mix(in srgb, var(--bahaya) 12%, transparent); }
 .lp-sel-inp { white-space: nowrap; }
 .lp-tanda { color: var(--hijau-teks); margin-left: 4px; font-size: 11px; }
+
+/* Halaman LPLPO memakai lebar penuh (tabel lebar); ikut melebar saat sidebar disembunyikan */
+.konten > .batas:has(.lp-lebar) { max-width: none; }

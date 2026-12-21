@@ -156,26 +156,41 @@ function hitungLplpo(a) {
     });
   });
 
+  // Urutan: obat yang punya urutan_lplpo (diisi dari sheet Excel) ditaruh sesuai urutan itu, dikelompokkan per bagian_lplpo.
+  // Obat tanpa urutan_lplpo ditaruh di akhir menurut kategori (urutan, posisi, kode) dalam bagian "Belum diurutkan".
+  // Bila belum ada obat yang punya urutan_lplpo sama sekali, semua dikelompokkan per kategori seperti biasa.
+  var adaUrutan = baris.some(function (b) { return Number(b.obat.urutan_lplpo) > 0; });
   function kunciUrut(b) {
     var k = katMap[b.kategoriId] || {};
-    return [k.urutan || "99", ("0000000" + (Number(b.obat.posisi) || 0)).slice(-7), b.obat.kode || ""];
+    var u = Number(b.obat.urutan_lplpo) || 0;
+    return [adaUrutan && u > 0 ? "0" : "1", ("0000000" + u).slice(-7),
+      k.urutan || "99", ("0000000" + (Number(b.obat.posisi) || 0)).slice(-7), b.obat.kode || ""];
   }
   baris.sort(function (x, y) {
     var a1 = kunciUrut(x), b1 = kunciUrut(y);
-    for (var i = 0; i < 3; i++) if (a1[i] !== b1[i]) return a1[i] < b1[i] ? -1 : 1;
+    for (var i = 0; i < a1.length; i++) if (a1[i] !== b1[i]) return a1[i] < b1[i] ? -1 : 1;
     return 0;
   });
 
-  var bagian = [], peta = {};
+  var bagian = [], peta = {}, terakhir = null;
   baris.forEach(function (b) {
-    var id = b.kategoriId || "-";
-    if (!peta[id]) {
-      peta[id] = { kategori: katMap[id] || { nama: "Tanpa kategori" }, baris: [] };
-      bagian.push(peta[id]);
+    var u = Number(b.obat.urutan_lplpo) || 0;
+    var kat = katMap[b.kategoriId] || { nama: "Tanpa kategori" };
+    var urut = adaUrutan && u > 0;
+    var nama = urut ? (b.obat.bagian_lplpo || kat.nama || "") : (adaUrutan ? "Belum diurutkan: " + (kat.nama || "") : (kat.nama || ""));
+    // bagian berurutan mengikuti sheet: obat yang bersebelahan dengan nama bagian sama masuk satu bagian
+    var kunci = (urut ? "u:" : "k:") + nama;
+    var g = urut ? (terakhir && terakhir.kunci === kunci ? terakhir : null) : peta[kunci];
+    if (!g) {
+      g = { kunci: kunci, kategori: { nama: nama }, baris: [], urut: urut || !adaUrutan };
+      bagian.push(g);
+      if (!urut) peta[kunci] = g;
     }
-    peta[id].baris.push(b);
+    if (urut) terakhir = g;
+    g.baris.push(b);
   });
-  bagian.forEach(function (g, i) { g.romawi = lplpoRomawi(i + 1); });
+  var nomorBagian = 0;
+  bagian.forEach(function (g) { g.romawi = g.urut ? lplpoRomawi(++nomorBagian) : ""; });
 
   return {
     bulan: a.bulan, bulanMinta: lplpoBulanKe(a.bulan, 1), mulai: mulai, akhir: akhir,

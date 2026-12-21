@@ -245,6 +245,10 @@ function daftarObat(area) {
         bantuan: "Isi per berapa saran permintaan dibulatkan ke atas (mis. 100 = per box 100). Kosong = dibulatkan ke bilangan bulat." },
       { kunci: "rerata_manual", label: "Rerata/Bulan manual (LPLPO)", jenis: "angka",
         bantuan: "Kosong = dihitung otomatis dari pengeluaran beberapa bulan terakhir. Isi bila mau memakai angka sendiri." },
+      { kunci: "bagian_lplpo", label: "Bagian di LPLPO", jenis: "teks",
+        bantuan: "Judul bagian pada laporan LPLPO, mis. OBAT GENERIK atau PROGRAM GIZI. Biasanya diisi dari skrip seed_urutan_lplpo.py." },
+      { kunci: "urutan_lplpo", label: "Urutan di LPLPO", jenis: "angka",
+        bantuan: "Nomor urut di laporan LPLPO. Boleh desimal untuk menyisipkan, mis. 12,5 = di antara urutan 12 dan 13. Kosong = masuk bagian Belum diurutkan." },
       { kunci: "catatan", label: "Catatan", jenis: "teks" }
     ], muat);
   }

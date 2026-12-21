@@ -29,7 +29,7 @@ function renderLplpo(sub) {
     }));
     isi.appendChild(bar);
   }
-  var area = el("div", { class: "batas-dalam" });
+  var area = el("div", { class: "batas-dalam lp-lebar" });
   isi.appendChild(area);
   tab.render(area);
 }
@@ -181,7 +181,7 @@ function renderLplpoBulanan(area) {
         return true;
       });
       if (!baris.length) return;
-      badan.appendChild(el("tr", { class: "lp-bagian" }, [el("td", { colspan: String(judulKol.length) }, g.romawi + ". " + (g.kategori.nama || ""))]));
+      badan.appendChild(el("tr", { class: "lp-bagian" }, [el("td", { colspan: String(judulKol.length) }, (g.romawi ? g.romawi + ". " : "") + (g.kategori.nama || ""))]));
       baris.forEach(function (b, i) {
         tampil++;
         var kurang = b.kecukupan < p.batasKecukupan && b.rerata > 0;
