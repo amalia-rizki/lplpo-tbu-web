@@ -211,7 +211,8 @@ function renderPengeluaranDariPermintaan(area, unitList, obatList, permintaanIte
       // Jumlah dan batch sengaja KOSONG; admin mengisi sendiri. "diminta" hanya untuk ditampilkan.
       return { obatId: p.obat, batchId: null, jumlah: "", permintaanId: p.id, diminta: Number(p.jumlah_minta) || 0, kelompok: p.kelompok || "", catatanMinta: p.catatan || "" };
     }),
-    permintaanIds: permintaanItems.map(function (p) { return p.id; })
+    permintaanIds: permintaanItems.map(function (p) { return p.id; }),
+    kodePermintaan: permintaanItems[0].kiriman || ""
   };
 
   var unitNama = (unitList.filter(function (u) { return u.id === unitId; })[0] || {}).nama || unitId;
@@ -701,7 +702,17 @@ function tampilRingkasanKeluar(area, hasilList, obatList, state) {
   });
   var tombolBaru = el("button", { type: "button", class: "btn btn-utama" }, "Catat pengeluaran baru");
   tombolBaru.addEventListener("click", renderPengeluaran);
-  area.appendChild(el("div", { class: "bilah-simpan" }, [tombolCetak, tombolHistori, tombolBaru]));
+  var aksiAkhir = [tombolCetak, tombolHistori, tombolBaru];
+  if (state && state.kodePermintaan) {
+    // Pengeluaran dari permintaan: lanjut ke kartu "Sudah diproses" untuk mengabari unit lewat WhatsApp
+    var tKabar = el("button", { type: "button", class: "btn btn-utama" }, "Kabari unit");
+    tKabar.addEventListener("click", function () {
+      location.hash = "#/permintaan?tab=selesai&kode=" + encodeURIComponent(state.kodePermintaan);
+    });
+    aksiAkhir = [tombolCetak, tombolHistori, tombolBaru, tKabar];
+    area.appendChild(el("p", { class: "pudar", style: "margin:12px 0 0" }, "Permintaan " + state.kodePermintaan + " sudah ditandai selesai."));
+  }
+  area.appendChild(el("div", { class: "bilah-simpan" }, aksiAkhir));
 }
 
 // Print tanda terima dari histori (grup mutasi per tanggal+unit)

@@ -41,6 +41,12 @@ var DAFTAR_ATURAN = [
     { kunci: "lplpo_jumlah_pustu", label: "Jumlah pustu", jenis: "teks", bawaan: "2", ket: "Pada kepala laporan." },
     { kunci: "lplpo_jumlah_bidan_desa", label: "Jumlah bidan desa", jenis: "teks", bawaan: "9", ket: "Pada kepala laporan." }
   ] },
+  { grup: "Tautan dan pesan WhatsApp", item: [
+    { kunci: "url_halaman_unit", label: "Alamat halaman unit", jenis: "teks", bawaan: "", ket: "Kosong = otomatis (folder yang sama dengan aplikasi ini, permintaan.html). Isi lengkap bila alamat halaman unit berbeda, misalnya https://contoh.com/permintaan.html" },
+    { kunci: "wa_teks_link", label: "Pesan saat mengirim tautan unit", jenis: "paragraf", bawaan: WA_BAWAAN.teksLink, sisip: "{link}", ket: "Isian otomatis: {unit} {link}. Harus memuat {link}." },
+    { kunci: "wa_teks_selesai", label: "Pesan permintaan selesai", jenis: "paragraf", bawaan: WA_BAWAAN.teksSelesai, sisip: "{link}", ket: "Isian otomatis: {unit} {kode} {jumlah} (jumlah item yang diberikan) {link}. Harus memuat {link}." },
+    { kunci: "wa_teks_tolak", label: "Pesan permintaan ditolak", jenis: "paragraf", bawaan: WA_BAWAAN.teksTolak, sisip: "{link}", ket: "Isian otomatis: {unit} {kode} {link}. Harus memuat {link}." }
+  ] },
   { grup: "Lain-lain", item: [
     { kunci: "zona_waktu_jam", label: "Selisih jam dari UTC", jenis: "angka", bawaan: "8", maks: 14, ket: "Untuk menentukan \"hari ini\". 8 = WITA." },
     { kunci: "telegram_timeout_detik", label: "Batas tunggu Telegram (detik)", jenis: "angka", bawaan: "8", maks: 30, ket: "Lama menunggu saat mengirim notifikasi." },
@@ -94,6 +100,10 @@ function renderPengaturanAturan(area) {
           ambil = function () {
             return cbs.filter(function (c) { return c[1].checked; }).map(function (c) { return c[0]; }).join(",");
           };
+        } else if (it.jenis === "paragraf") {
+          kontrol = el("textarea", { id: id, rows: "4", class: "mob-inp", style: "height:auto;padding:10px 12px;width:100%" });
+          kontrol.value = nilai;
+          ambil = function () { return kontrol.value.trim(); };
         } else if (it.jenis === "pilih") {
           kontrol = el("select", { id: id, class: "mob-inp" }, it.opsi.map(function (o) {
             var op = el("option", { value: o[0] }, o[1]);
@@ -139,6 +149,9 @@ function renderPengaturanAturan(area) {
           v = String(Number(v));
         } else if (it.jenis === "hari") {
           if (!v) return galat(it.label + ": pilih minimal satu hari.", null);
+        } else if (it.jenis === "paragraf") {
+          if (!v) v = it.bawaan;
+          if (it.sisip && v.indexOf(it.sisip) < 0) return galat(it.label + ": teks harus memuat " + it.sisip + ".", b.kontrol);
         }
         if (v !== b.awal) ubah.push({ b: b, nilai: v });
       }

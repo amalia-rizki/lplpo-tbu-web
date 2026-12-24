@@ -18,7 +18,7 @@ function kelompokkanKiriman(items) {
   var peta = {}, urut = [];
   items.forEach(function (p) {
     var k = p.kiriman || ("id:" + p.id);
-    if (!peta[k]) { peta[k] = { kode: p.kiriman || "", unitId: p.unit, unitNama: (p.expand && p.expand.unit && p.expand.unit.nama) || p.unit, tenggat: tglDariRecord(p.tenggat), dibuat: p.created, baris: [] }; urut.push(peta[k]); }
+    if (!peta[k]) { peta[k] = { kode: p.kiriman || "", unitId: p.unit, unitNama: (p.expand && p.expand.unit && p.expand.unit.nama) || p.unit, unitObj: (p.expand && p.expand.unit) || null, tenggat: tglDariRecord(p.tenggat), dibuat: p.created, baris: [] }; urut.push(peta[k]); }
     peta[k].baris.push(p);
     if (p.created && (!peta[k].dibuat || p.created < peta[k].dibuat)) peta[k].dibuat = p.created;
   });
@@ -34,9 +34,13 @@ function labelTenggat(iso) {
   return null;
 }
 
+var BATAS_RINGKAS_PERMINTAAN = 3;
+
+// Isi kartu: bila lebih dari 3 obat, yang lain disembunyikan dan bisa dibuka dengan "Lihat semua".
 function buatIsiKartuPermintaan(g) {
   var ul = el("ul", { style: "list-style:none; margin:8px 0 0; padding:0" });
-  g.baris.forEach(function (p) {
+  var lebih = [];
+  g.baris.forEach(function (p, idx) {
     var o = (p.expand && p.expand.obat) || {};
     var penanda = [];
     if (p.kelompok) penanda.push(el("span", { class: "pudar", style: "font-size:12px; margin-left:6px" }, "(kelompok)"));
@@ -50,8 +54,20 @@ function buatIsiKartuPermintaan(g) {
       ])
     ]);
     if (p.catatan) li.appendChild(el("div", { class: "pudar", style: "font-size:13px; margin-top:2px" }, "Catatan: " + p.catatan));
+    if (idx >= BATAS_RINGKAS_PERMINTAAN) { li.hidden = true; lebih.push(li); }
     ul.appendChild(li);
   });
+  if (lebih.length) {
+    var terbuka = false;
+    var tLihat = el("button", { type: "button", class: "tautan-kartu" }, "Lihat semua (" + g.baris.length + " item)");
+    tLihat.addEventListener("click", function () {
+      terbuka = !terbuka;
+      lebih.forEach(function (li) { li.hidden = !terbuka; });
+      tLihat.textContent = terbuka ? "Ringkas" : "Lihat semua (" + g.baris.length + " item)";
+      tLihat.setAttribute("aria-expanded", terbuka ? "true" : "false");
+    });
+    ul.appendChild(el("li", { style: "border-top:1px solid var(--garis); padding-top:4px" }, tLihat));
+  }
   return ul;
 }
 
@@ -93,7 +109,7 @@ function renderPermintaanBelum(area) {
       var kepala = el("div", { style: "display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap" }, [
         el("div", {}, [
           el("strong", { style: "font-size:17px" }, g.unitNama),
-          el("div", { class: "pudar", style: "font-size:13px" }, (g.kode ? "Kode " + g.kode + " · " : "") + "dikirim " + formatTglPendek(g.dibuat))
+          el("div", { class: "pudar", style: "font-size:13px" }, (g.kode ? "Kode " + g.kode + " · " : "") + g.baris.length + " item · dikirim " + formatTglPendek(g.dibuat))
         ]),
         el("div", { style: "text-align:right" }, [
           el("div", { style: "font-size:14px" }, g.tenggat ? "Diperlukan sebelum: " + formatTglPendek(g.tenggat) : "Tanpa batas tanggal"),
@@ -108,7 +124,7 @@ function renderPermintaanBelum(area) {
       tTolak.addEventListener("click", function () { dialogTolakPermintaan(g, function () { renderPermintaan(); }); });
       area.appendChild(el("div", { class: "panel", style: "margin-bottom:12px" }, [
         kepala, buatIsiKartuPermintaan(g),
-        el("div", { class: "bilah-simpan", style: "margin-top:10px" }, [tTolak, tProses])
+        el("div", { class: "pnr-aksi" }, [tTolak, tProses])
       ]));
     });
   }, function (err) { tanganiGalat(err, renderPermintaan, area); });
@@ -146,6 +162,9 @@ function renderPermintaanSelesai(area) {
   var fSampai = el("input", { type: "date", "aria-label": "Sampai tanggal" });
   var hasil = el("div", { class: "batas-dalam" });
   var daftar = [];
+  var ps = null;                       // pengaturan alamat dan teks WhatsApp
+  var kodeSorot = bacaQueryHash().kode || "";
+  var perluGulir = !!kodeSorot;
 
   function gambar() {
     hasil.textContent = "";
@@ -168,18 +187,42 @@ function renderPermintaanSelesai(area) {
           el("div", { class: "pudar", style: "font-size:13px" }, ket)
         ]));
       });
-      hasil.appendChild(el("div", { class: "panel", style: "margin-bottom:10px" }, [
+      var tWa = null;
+      if (ps) {
+        var un = g.unitObj;
+        tWa = el("button", { type: "button", class: "btn btn-utama pnr-wa" }, "Kirim WA ke unit");
+        if (!un || !un.token_akses) {
+          tWa.disabled = true; tWa.title = "Unit ini belum punya tautan";
+        } else {
+          tWa.addEventListener("click", function () { waBuka(un.no_wa || "", waTeksKabar(g, ps, un)); });
+        }
+      }
+      var kartu = el("div", { class: "panel" + (kodeSorot && g.kode === kodeSorot ? " pnr-sorot" : ""), style: "margin-bottom:10px" }, [
         el("div", { style: "display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap" }, [
           el("div", {}, [el("strong", {}, g.unitNama), el("div", { class: "pudar", style: "font-size:13px" }, (g.kode ? "Kode " + g.kode + " · " : "") + "diproses " + formatTglPendek(g.baris[0].updated))]),
           el("span", { class: "lencana " + (semuaTolak ? "koral" : "aman"), style: "align-self:flex-start" }, semuaTolak ? "Ditolak" : "Selesai")
         ]),
         ul
-      ]));
+      ]);
+      if (tWa) {
+        kartu.appendChild(el("div", { class: "pnr-aksi" }, [tWa]));
+        if (g.unitObj && g.unitObj.token_akses && !g.unitObj.no_wa) kartu.appendChild(el("p", { class: "pudar", style: "font-size:13px; margin:6px 0 0" }, "Nomor WA unit belum diisi: pilih kontaknya sendiri di WhatsApp."));
+      }
+      hasil.appendChild(kartu);
+      if (kodeSorot && g.kode === kodeSorot && perluGulir) {
+        perluGulir = false;
+        setTimeout(function () { if (kartu.scrollIntoView) kartu.scrollIntoView({ block: "center" }); }, 50);
+      }
     });
   }
   [fUnit, fDari, fSampai].forEach(function (x) { x.addEventListener("change", gambar); });
 
-  fetchSemua("permintaan_unit", { sort: "-updated", filter: 'status != "pending"', expand: "unit,obat" }).then(function (items) {
+  Promise.all([
+    fetchSemua("permintaan_unit", { sort: "-updated", filter: 'status != "pending"', expand: "unit,obat" }),
+    waMuatPengaturan()
+  ]).then(function (h) {
+    var items = h[0];
+    ps = h[1];
     area.textContent = "";
     daftar = kelompokkanKiriman(items.slice(0, 500));
     var sudah = {};

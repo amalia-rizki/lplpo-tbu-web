@@ -6,6 +6,7 @@
 var BAGIAN_PENGATURAN = [
   { id: "umum",     nama: "Umum",     ket: "Tema, mode terang/gelap, isi dashboard", judul: "Pengaturan umum", isi: renderPengaturanUmum },
   { id: "aturan",   nama: "Aturan",   ket: "Batas permintaan, masa SO, hitungan LPLPO", judul: "Aturan permintaan dan LPLPO", isi: renderPengaturanAturan },
+  { id: "link",     nama: "Link unit", ket: "Tautan, QR, dan nomor WhatsApp tiap unit", judul: "Link unit", isi: renderLinkUnit },
   { id: "obat",     nama: "Obat",     ket: "Nama, satuan, aktif/nonaktif", judul: "Obat", isi: daftarObat },
   { id: "unit",     nama: "Unit",     ket: "Unit sumber dan penerima", judul: "Unit", isi: daftarUnit },
   { id: "kategori", nama: "Kategori", ket: "Urutan LPLPO dan warna lencana", judul: "Kategori", isi: daftarKategori },

@@ -85,6 +85,16 @@
   .minta-isi input.jumlah { width: 130px; height: 48px; font-size: 20px; font-weight: 600; text-align: right; padding: 0 12px; border: 1.5px solid var(--garis-isian); border-radius: var(--radius); background: var(--kartu); color: var(--tinta); }
   .minta-isi .satuan { color: var(--tinta-pudar); font-weight: 600; }
   .minta-baris input.cat { height: 40px; width: 100%; font-size: 15px; padding: 0 12px; border: 1.5px solid var(--garis-isian); border-radius: var(--radius); background: var(--kartu); color: var(--tinta); }
+  .panel-jumlah { border: 2px solid var(--hijau); border-radius: var(--radius-kartu); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--hijau-muda); }
+  .panel-jumlah .nama { font-weight: 800; font-size: 18px; overflow-wrap: anywhere; }
+  .panel-jumlah .label-kecil { font-size: 14px; color: var(--tinta-pudar); font-weight: 600; }
+  .panel-jumlah .aksi { display: flex; gap: 8px; flex-wrap: wrap; }
+  .panel-jumlah .aksi .btn { flex: 1 1 120px; min-height: 48px; }
+  .minta-aksi { display: flex; gap: 8px; flex-shrink: 0; }
+  .minta-aksi .btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
+  .minta-ringkas { font-size: 18px; }
+  .minta-ringkas strong { font-weight: 800; }
+  .kiriman.sorot { box-shadow: 0 0 0 3px var(--hijau); }
   .galat-baris { color: var(--bahaya); font-weight: 600; font-size: 14px; margin: 0; }
   .tautan { background: none; border: 0; color: var(--hijau-teks); text-decoration: underline; font-size: 14px; padding: 0; cursor: pointer; align-self: flex-start; min-height: 32px; }
   .kosong-teks { color: var(--tinta-pudar); margin: 0; }
@@ -152,6 +162,11 @@
   var modeUbah = null;      // bukan null saat mengubah permintaan yang sudah terkirim
   var simpanan = null;      // keadaan formulir baru yang disimpan selama mode ubah
   var notif = "";           // pesan sukses singkat di atas halaman
+  var aktif = null;         // panel jumlah yang sedang terbuka: {id, baru, jumlah, catatan, bukaCatatan}
+  var kodeSorot = "";       // kode permintaan yang dibuka dari tautan (?kode=...)
+  var perluGulir = false;
+  try { kodeSorot = (new URLSearchParams(location.search).get("kode") || "").trim().slice(0, 40); } catch (e) {}
+  perluGulir = !!kodeSorot;
 
   // ---------- Pembantu ----------
   function el(tag, atribut, anak) {
@@ -190,10 +205,10 @@
     for (var i = 0; i < dipilih.length; i++) if (dipilih[i].id === id) return i;
     return -1;
   }
-  // "12,5" atau "12.5" -> 12.5; selain itu NaN
+  // Bilangan bulat saja ("12"); selain itu NaN
   function bacaAngka(teks) {
-    var t = String(teks || "").trim().replace(",", ".");
-    if (!/^\d+(\.\d+)?$/.test(t)) return NaN;
+    var t = String(teks || "").trim();
+    if (!/^\d+$/.test(t)) return NaN;
     return Number(t);
   }
 
@@ -229,7 +244,7 @@
     });
   }
   function muatInfo() {
-    return minta("GET", "/api/unit/info?t=" + encodeURIComponent(token));
+    return minta("GET", "/api/unit/info?t=" + encodeURIComponent(token) + (kodeSorot ? "&kode=" + encodeURIComponent(kodeSorot) : ""));
   }
 
   // ---------- Tampilan awal ----------
@@ -388,26 +403,126 @@
     for (var i = 0; i < info.kategori.length; i++) if (info.kategori[i].id === id) return info.kategori[i].nama;
     return "";
   }
-  function tambah(id) {
-    if (indeksDipilih(id) >= 0) return;
-    if (dipilih.length >= info.aturan.batas_item_permintaan) {
+  // Satu obat selesai dulu: ketuk obat -> panel jumlah -> Tambah -> kembali mencari obat berikutnya.
+  function bukaPanel(id) {
+    var i = indeksDipilih(id);
+    if (i < 0 && dipilih.length >= info.aturan.batas_item_permintaan) {
       tampilPesan("Maksimal " + info.aturan.batas_item_permintaan + " item dalam satu permintaan.");
       return;
     }
-    dipilih.push({ id: id, jumlah: "", catatan: "", bukaCatatan: false, galat: "" });
-    if (tenggat && !tglBoleh(tenggat)) { tenggat = ""; kalTerbuka = true; }
+    var d = i >= 0 ? dipilih[i] : null;
+    aktif = { id: id, baru: i < 0, jumlah: d ? d.jumlah : "", catatan: d ? d.catatan : "", bukaCatatan: !!(d && d.catatan), galat: "" };
+    tampilPesan("");
+    renderBagianObat(false);
+    var pj = document.getElementById("panel-jumlah");
+    if (pj && pj.scrollIntoView) pj.scrollIntoView({ block: "nearest" });
+  }
+  function simpanPanel() {
+    if (!aktif) return;
+    var n = bacaAngka(aktif.jumlah);
+    var salah = "";
+    if (!isFinite(n) || !(n > 0)) salah = "Isi jumlah dengan bilangan bulat lebih dari 0.";
+    else if (n > info.aturan.batas_jumlah_per_item) salah = "Jumlah terlalu besar (maksimal " + angkaId(info.aturan.batas_jumlah_per_item) + ").";
+    if (salah) { galatPanel(salah); return; }
+    var i = indeksDipilih(aktif.id);
+    if (i >= 0) {
+      dipilih[i].jumlah = String(n);
+      dipilih[i].catatan = aktif.catatan.trim();
+      dipilih[i].galat = "";
+    } else {
+      dipilih.push({ id: aktif.id, jumlah: String(n), catatan: aktif.catatan.trim(), bukaCatatan: false, galat: "" });
+      if (tenggat && !tglBoleh(tenggat)) { tenggat = ""; kalTerbuka = true; }
+    }
+    aktif = null;
+    cari = "";
+    var ci = document.getElementById("cari");
+    if (ci) ci.value = "";
+    renderBagianObat(false);
     renderDipilih();
-    renderDaftar();
     gantiKalender();
     perbaruiBilah();
   }
+  function batalPanel() {
+    aktif = null;
+    renderBagianObat(false);
+  }
+  function galatPanel(teks) {
+    aktif.galat = teks;
+    var g = document.getElementById("galat-panel");
+    if (g) { g.textContent = teks; g.hidden = !teks; }
+    var f = document.getElementById("inp-jumlah");
+    if (f) f.focus();
+  }
+  function bangunPanel(fokusCatatan) {
+    var it = cariItem(aktif.id) || { nama: "(obat)", satuan: "" };
+    var kotak = el("div", { class: "panel-jumlah f", role: "group", "aria-label": "Jumlah " + it.nama });
+    kotak.appendChild(el("div", { class: "nama" }, it.nama));
+    if (it.ed_dekat) kotak.appendChild(el("div", { class: "item-sub" }, el("span", { class: "peringatan-ed" }, "\u26A0 Stok terbatas, hampir kedaluwarsa")));
+    kotak.appendChild(el("label", { "for": "inp-jumlah", class: "label-kecil" }, "Jumlah yang diminta"));
+    var inp = el("input", {
+      type: "text", inputmode: "numeric", pattern: "[0-9]*", enterkeyhint: "done", autocomplete: "off", class: "jumlah", id: "inp-jumlah",
+      placeholder: "0", name: "jumlah-aktif"
+    });
+    inp.value = aktif.jumlah;
+    inp.addEventListener("input", function () {
+      aktif.jumlah = inp.value;
+      if (aktif.galat) { aktif.galat = ""; var g = document.getElementById("galat-panel"); if (g) g.hidden = true; }
+    });
+    inp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); simpanPanel(); } });
+    kotak.appendChild(el("div", { class: "minta-isi" }, [inp, el("span", { class: "satuan" }, it.satuan)]));
+    var g = el("p", { class: "galat-baris", id: "galat-panel", role: "alert" }, aktif.galat || "");
+    g.hidden = !aktif.galat;
+    kotak.appendChild(g);
+    if (aktif.bukaCatatan) {
+      var cat = el("input", { type: "text", class: "cat", id: "inp-catatan", maxlength: String(info.aturan.catatan_maks || 300), placeholder: "Catatan untuk item ini (opsional)", "aria-label": "Catatan " + it.nama, name: "catatan-aktif" });
+      cat.value = aktif.catatan;
+      cat.addEventListener("input", function () { aktif.catatan = cat.value; });
+      cat.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); simpanPanel(); } });
+      kotak.appendChild(cat);
+    } else {
+      var tc = el("button", { type: "button", class: "tautan" }, "Tambah catatan");
+      tc.addEventListener("click", function () { aktif.bukaCatatan = true; renderBagianObat(true); });
+      kotak.appendChild(tc);
+    }
+    var tBatal = el("button", { type: "button", class: "btn btn-garis" }, "Batal");
+    tBatal.addEventListener("click", batalPanel);
+    var tSimpan = el("button", { type: "button", class: "btn btn-utama" }, aktif.baru ? "Tambah" : "Simpan");
+    tSimpan.addEventListener("click", simpanPanel);
+    var aksi = [tBatal];
+    if (!aktif.baru) {
+      var tHapus = el("button", { type: "button", class: "btn btn-bahaya" }, "Hapus");
+      tHapus.addEventListener("click", function () { hapus(aktif.id); });
+      aksi.push(tHapus);
+    }
+    aksi.push(tSimpan);
+    kotak.appendChild(el("div", { class: "aksi" }, aksi));
+    return kotak;
+  }
+  // Menampilkan panel jumlah (aktif) atau pencarian + daftar obat
+  function renderBagianObat(fokusCatatan) {
+    var pj = document.getElementById("panel-jumlah");
+    if (!pj) return;
+    var bagian = ["kotak-cari", "daftar-obat", "info-hasil", "ket-daftar"];
+    kosongkan(pj);
+    if (aktif) {
+      bagian.forEach(function (id) { var e = document.getElementById(id); if (e) e.hidden = true; });
+      pj.hidden = false;
+      pj.appendChild(bangunPanel());
+      var f = document.getElementById(fokusCatatan ? "inp-catatan" : "inp-jumlah");
+      if (f) { f.focus(); if (f.select && !fokusCatatan) f.select(); }
+    } else {
+      bagian.forEach(function (id) { var e = document.getElementById(id); if (e) e.hidden = false; });
+      pj.hidden = true;
+      renderDaftar();
+    }
+  }
   function hapus(id) {
     var i = indeksDipilih(id);
-    if (i < 0) return;
-    dipilih.splice(i, 1);
+    if (aktif && aktif.id === id) aktif = null;
+    if (i >= 0) dipilih.splice(i, 1);
     // tanggal yang tadinya sah hanya karena item sedikit tetap sah (batas hanya makin longgar)
+    renderBagianObat(false);
     renderDipilih();
-    renderDaftar();
     gantiKalender();
     perbaruiBilah();
   }
@@ -443,11 +558,11 @@
     if (!it.tersedia) {
       tombol = el("span", { class: "tag-habis" }, "Habis");
     } else if (sudah) {
-      tombol = el("button", { type: "button", class: "btn btn-garis", "aria-label": "Hapus " + it.nama + " dari permintaan" }, "\u2713 Dipilih");
-      tombol.addEventListener("click", function () { hapus(it.id); });
+      tombol = el("button", { type: "button", class: "btn btn-garis", "aria-label": "Ubah jumlah " + it.nama }, "\u2713 Ubah");
+      tombol.addEventListener("click", function () { bukaPanel(it.id); });
     } else {
       tombol = el("button", { type: "button", class: "btn btn-utama", "aria-label": "Tambah " + it.nama }, "Tambah");
-      tombol.addEventListener("click", function () { tambah(it.id); });
+      tombol.addEventListener("click", function () { bukaPanel(it.id); });
     }
     baris.appendChild(el("div", { class: "item-atas" }, [el("div", { class: "item-nama" }, it.nama), tombol]));
     var sub = el("div", { class: "item-sub" }, [el("span", {}, it.satuan)]);
@@ -461,7 +576,7 @@
         var alt = cariItem(sid);
         if (!alt) return;
         var b = el("button", { type: "button", class: "btn btn-garis" }, (indeksDipilih(sid) >= 0 ? "\u2713 " : "+ ") + alt.nama);
-        b.addEventListener("click", function () { if (indeksDipilih(sid) < 0) tambah(sid); });
+        b.addEventListener("click", function () { bukaPanel(sid); });
         s.appendChild(b);
       });
       baris.appendChild(s);
@@ -498,7 +613,7 @@
     var judul = document.getElementById("judul-minta");
     if (judul) judul.textContent = "Obat yang diminta" + (dipilih.length ? " (" + dipilih.length + ")" : "");
     if (dipilih.length === 0) {
-      w.appendChild(el("p", { class: "kosong-teks" }, "Belum ada. Pilih obat dari daftar di bawah."));
+      w.appendChild(el("p", { class: "kosong-teks" }, "Belum ada. Cari obat di atas, ketuk Tambah, lalu isi jumlahnya."));
       return;
     }
     dipilih.forEach(function (d) {
@@ -506,26 +621,13 @@
       var nama = it ? it.nama : "(tidak tersedia)";
       var satuan = it ? it.satuan : "";
       var baris = el("div", { class: "minta-baris" + (d.galat ? " salah" : "") });
+      var ubahBtn = el("button", { type: "button", class: "btn btn-garis", "aria-label": "Ubah " + nama }, "Ubah");
+      ubahBtn.addEventListener("click", function () { bukaPanel(d.id); });
       var hapusBtn = el("button", { type: "button", class: "btn btn-bahaya", "aria-label": "Hapus " + nama }, "Hapus");
       hapusBtn.addEventListener("click", function () { hapus(d.id); });
-      baris.appendChild(el("div", { class: "minta-atas" }, [el("div", { class: "minta-nama" }, nama), hapusBtn]));
-      var inp = el("input", {
-        type: "text", inputmode: "decimal", autocomplete: "off", class: "jumlah", "data-id": d.id,
-        "aria-label": "Jumlah " + nama, placeholder: "0", name: "jumlah-" + d.id
-      });
-      inp.value = d.jumlah;
-      inp.addEventListener("input", function () { d.jumlah = inp.value; d.galat = ""; baris.classList.remove("salah"); var g = baris.querySelector(".galat-baris"); if (g) g.remove(); perbaruiBilah(); });
-      baris.appendChild(el("div", { class: "minta-isi" }, [inp, el("span", { class: "satuan" }, satuan)]));
-      if (d.bukaCatatan) {
-        var cat = el("input", { type: "text", class: "cat", maxlength: String(info.aturan.catatan_maks || 300), placeholder: "Catatan untuk item ini (opsional)", "aria-label": "Catatan " + nama, name: "catatan-" + d.id });
-        cat.value = d.catatan;
-        cat.addEventListener("input", function () { d.catatan = cat.value; });
-        baris.appendChild(cat);
-      } else {
-        var tc = el("button", { type: "button", class: "tautan" }, d.catatan ? "Ubah catatan" : "Tambah catatan");
-        tc.addEventListener("click", function () { d.bukaCatatan = true; renderDipilih(); });
-        baris.appendChild(tc);
-      }
+      baris.appendChild(el("div", { class: "minta-atas" }, [el("div", { class: "minta-nama" }, nama), el("div", { class: "minta-aksi" }, [ubahBtn, hapusBtn])]));
+      baris.appendChild(el("div", { class: "minta-ringkas" }, [el("strong", {}, angkaId(bacaAngka(d.jumlah))), " " + satuan]));
+      if (d.catatan) baris.appendChild(el("div", { class: "item-sub" }, "Catatan: " + d.catatan));
       if (d.galat) baris.appendChild(el("p", { class: "galat-baris", role: "alert" }, d.galat));
       w.appendChild(baris);
     });
@@ -550,11 +652,16 @@
     });
     var tampilSemua = w.getAttribute("data-semua") === "1";
     var batasGrup = 5;
+    var ditemukan = null;
+    if (kodeSorot && !tampilSemua) {
+      urut.forEach(function (g, gi) { if (g.kode === kodeSorot && gi >= batasGrup) tampilSemua = true; });
+    }
     urut.forEach(function (g, gi) {
       if (!tampilSemua && gi >= batasGrup) return;
       var menunggu = g.baris.filter(function (r) { return r.status === "pending"; }).length;
       var ringkas = menunggu === g.baris.length ? "Menunggu diproses" : menunggu > 0 ? menunggu + " item menunggu" : "Sudah diproses";
-      var det = el("details", { class: "kiriman f" });
+      var det = el("details", { class: "kiriman f" + (kodeSorot && g.kode === kodeSorot ? " sorot" : ""), "data-kode": g.kode });
+      if (kodeSorot && g.kode === kodeSorot) { det.open = true; ditemukan = det; }
       var meta = tglLokal(g.dibuat) + " \u2022 " + g.baris.length + " item" + (g.tenggat ? " \u2022 diperlukan sebelum " + tglIndo(g.tenggat) : "") + " \u2022 " + ringkas;
       det.appendChild(el("summary", {}, [el("span", { class: "kode" }, g.kode), el("span", { class: "meta" }, meta)]));
       var ul = el("ul", {});
@@ -579,6 +686,10 @@
       }
       w.appendChild(det);
     });
+    if (ditemukan && perluGulir) {
+      perluGulir = false;
+      setTimeout(function () { if (ditemukan.scrollIntoView) ditemukan.scrollIntoView({ block: "center" }); }, 50);
+    }
     if (!tampilSemua && urut.length > batasGrup) {
       var lagi = el("button", { type: "button", class: "btn btn-garis" }, "Tampilkan semua (" + urut.length + " permintaan)");
       lagi.addEventListener("click", function () { w.setAttribute("data-semua", "1"); renderRiwayat(); });
@@ -613,7 +724,7 @@
     dipilih.forEach(function (d) {
       var n = bacaAngka(d.jumlah);
       d.galat = "";
-      if (!isFinite(n) || !(n > 0)) { d.galat = "Isi jumlah dengan angka lebih dari 0."; salah = true; }
+      if (!isFinite(n) || !(n > 0)) { d.galat = "Isi jumlah dengan bilangan bulat lebih dari 0."; salah = true; }
       else if (n > info.aturan.batas_jumlah_per_item) { d.galat = "Jumlah terlalu besar (maksimal " + angkaId(info.aturan.batas_jumlah_per_item) + ")."; salah = true; }
     });
     if (salah) { renderDipilih(); return "Periksa jumlah yang belum benar."; }
@@ -621,6 +732,7 @@
   }
   function kirim() {
     if (sedangKirim) return;
+    if (aktif) { tampilPesan("Selesaikan dulu obat yang sedang diisi: ketuk Tambah atau Batal."); var pj = document.getElementById("panel-jumlah"); if (pj && pj.scrollIntoView) pj.scrollIntoView({ block: "center" }); return; }
     var m = periksa();
     if (m) { tampilPesan(m); var s = document.querySelector(".minta-baris.salah"); if (s && s.scrollIntoView) s.scrollIntoView({ block: "center" }); return; }
     sedangKirim = true;
@@ -634,7 +746,7 @@
       sedangKirim = false;
       var terkirim = dipilih.length;
       var tglTerkirim = tenggat;
-      dipilih = []; tenggat = ""; kalTerbuka = true; catatanUmum = ""; cari = ""; filterKat = "";
+      dipilih = []; aktif = null; tenggat = ""; kalTerbuka = true; catatanUmum = ""; cari = ""; filterKat = "";
       tampilSukses(hasil.kode, terkirim, tglTerkirim);
     }, function (err) {
       sedangKirim = false;
@@ -738,14 +850,14 @@
       el("span", { class: "unit" }, modeUbah.kiriman)
     ]));
     halaman.appendChild(el("div", { id: "banner-so" }));
-    halaman.appendChild(el("section", { class: "panel f", "aria-labelledby": "j-tgl" }, [
-      el("h2", { id: "j-tgl" }, "Diperlukan sebelum tanggal"),
-      el("div", { id: "wadah-kal" })
-    ]));
     var p = el("section", { class: "panel f" }, [el("h2", {}, "Obat yang diminta"), el("p", { class: "ket" }, "Ubah jumlah atau catatan, atau hapus item yang tidak jadi diminta.")]);
     var w = el("div", { class: "minta", id: "minta-ubah" });
     p.appendChild(w);
     halaman.appendChild(p);
+    halaman.appendChild(el("section", { class: "panel f", "aria-labelledby": "j-tgl" }, [
+      el("h2", { id: "j-tgl" }, "Diperlukan sebelum tanggal"),
+      el("div", { id: "wadah-kal" })
+    ]));
     renderBarisUbah();
     renderBannerSo();
     gantiKalender();
@@ -766,7 +878,7 @@
       });
       baris.appendChild(el("div", { class: "minta-atas" }, [el("div", { class: "minta-nama" }, b.nama), tb]));
       if (!b.hapus) {
-        var inp = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", class: "jumlah", "aria-label": "Jumlah " + b.nama, name: "u-jumlah-" + b.id });
+        var inp = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", class: "jumlah", "aria-label": "Jumlah " + b.nama, name: "u-jumlah-" + b.id });
         inp.value = b.jumlah;
         inp.addEventListener("input", function () { b.jumlah = inp.value; b.galat = ""; baris.classList.remove("salah"); var g = baris.querySelector(".galat-baris"); if (g) g.remove(); tampilPesan(""); });
         baris.appendChild(el("div", { class: "minta-isi" }, [inp, el("span", { class: "satuan" }, b.satuan)]));
@@ -804,7 +916,7 @@
       b.galat = "";
       if (b.hapus) { hapus.push(b.id); return; }
       var n = bacaAngka(b.jumlah);
-      if (!isFinite(n) || !(n > 0)) { b.galat = "Isi jumlah dengan angka lebih dari 0."; salah = true; return; }
+      if (!isFinite(n) || !(n > 0)) { b.galat = "Isi jumlah dengan bilangan bulat lebih dari 0."; salah = true; return; }
       if (n > info.aturan.batas_jumlah_per_item) { b.galat = "Jumlah terlalu besar (maksimal " + angkaId(info.aturan.batas_jumlah_per_item) + ")."; salah = true; return; }
       if (String(n) !== String(bacaAngka(b.jumlahAsli)) || b.catatan.trim() !== b.catatanAsli.trim()) {
         ubah.push({ id: b.id, jumlah: n, catatan: b.catatan.trim() });
@@ -858,23 +970,7 @@
     if (notif) { halaman.appendChild(el("div", { class: "banner info", role: "status" }, notif)); notif = ""; }
     halaman.appendChild(el("div", { id: "banner-so" }));
 
-    // 1. Tanggal
-    var p1 = el("section", { class: "panel f", "aria-labelledby": "j-tgl" }, [
-      el("h2", { id: "j-tgl" }, "Diperlukan sebelum tanggal"),
-      el("p", { class: "ket" }, "Pilih tanggal paling lambat obat harus sudah ada."),
-      el("div", { id: "wadah-kal" })
-    ]);
-    halaman.appendChild(p1);
-
-    // 2. Yang diminta
-    var p2 = el("section", { class: "panel f", "aria-labelledby": "judul-minta" }, [
-      el("h2", { id: "judul-minta" }, "Obat yang diminta"),
-      el("p", { class: "ket" }, "Isi jumlah dengan angka. Jumlah yang janggal akan dikonfirmasi oleh apotek."),
-      el("div", { class: "minta", id: "minta" })
-    ]);
-    halaman.appendChild(p2);
-
-    // 3. Daftar obat
+    // 1. Tambah obat (cari -> ketuk -> isi jumlah -> Tambah)
     var cariInp = el("input", { type: "search", id: "cari", placeholder: "Cari nama obat...", autocomplete: "off", "aria-label": "Cari nama obat", name: "cari" });
     cariInp.value = cari;
     var timerCari = null;
@@ -888,12 +984,29 @@
     selKat.addEventListener("change", function () { filterKat = selKat.value; renderDaftar(); });
     var p3 = el("section", { class: "panel f", "aria-labelledby": "j-daftar" }, [
       el("h2", { id: "j-daftar" }, "Tambah obat"),
-      el("p", { class: "ket" }, "Obat berwarna abu-abu sedang habis dan tidak bisa diminta."),
-      el("div", { class: "baris-cari field" }, [cariInp, selKat]),
+      el("p", { class: "ket", id: "ket-daftar" }, "Cari obat, ketuk Tambah, lalu isi jumlahnya. Obat berwarna abu-abu sedang habis dan tidak bisa diminta."),
+      el("div", { class: "baris-cari field", id: "kotak-cari" }, [cariInp, selKat]),
       el("div", { class: "daftar-obat", id: "daftar-obat" }),
-      el("p", { class: "catatan-kecil", id: "info-hasil" })
+      el("p", { class: "catatan-kecil", id: "info-hasil" }),
+      el("div", { id: "panel-jumlah", hidden: "" })
     ]);
     halaman.appendChild(p3);
+
+    // 2. Yang diminta
+    var p2 = el("section", { class: "panel f", "aria-labelledby": "judul-minta" }, [
+      el("h2", { id: "judul-minta" }, "Obat yang diminta"),
+      el("p", { class: "ket" }, "Jumlah yang janggal akan dikonfirmasi oleh apotek."),
+      el("div", { class: "minta", id: "minta" })
+    ]);
+    halaman.appendChild(p2);
+
+    // 3. Tanggal (setelah obat dipilih, supaya jumlah item sudah pasti)
+    var p1 = el("section", { class: "panel f", "aria-labelledby": "j-tgl" }, [
+      el("h2", { id: "j-tgl" }, "Diperlukan sebelum tanggal"),
+      el("p", { class: "ket" }, "Pilih tanggal paling lambat obat harus sudah ada."),
+      el("div", { id: "wadah-kal" })
+    ]);
+    halaman.appendChild(p1);
 
     // Catatan umum
     var cu = el("textarea", { id: "catatan-umum", rows: "2", maxlength: String(info.aturan.catatan_maks || 300), placeholder: "Catatan untuk apotek (opsional)", name: "catatan-umum", style: "height:auto;padding:10px 12px;" });
@@ -911,7 +1024,7 @@
     renderBannerSo();
     gantiKalender();
     renderDipilih();
-    renderDaftar();
+    renderBagianObat(false);
     renderRiwayat();
     bilah.hidden = false;
     perbaruiBilah();
@@ -929,6 +1042,7 @@
       info.aturan.batas_jumlah_per_item = info.aturan.batas_jumlah_per_item || 1000000;
       bulanKal = null;
       dipilih = [];
+      aktif = null;
       tenggat = "";
       kalTerbuka = true;
       modeUbah = null;

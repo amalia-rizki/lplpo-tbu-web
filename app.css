@@ -1228,3 +1228,24 @@ tr.ks-tr-masuk td:last-child { color: var(--tinta); }
 
 /* Halaman LPLPO memakai lebar penuh (tabel lebar); ikut melebar saat sidebar disembunyikan */
 .konten > .batas:has(.lp-lebar) { max-width: none; }
+
+/* ---------- Link unit ---------- */
+.lk-alat { display: flex; gap: 10px; margin: 12px 0; }
+.lk-alat input { flex: 1; min-width: 0; }
+.lk-kartu { margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+.lk-atas { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.lk-link { width: 100%; font-size: 13px; color: var(--tinta-pudar); font-family: ui-monospace, Menlo, Consolas, monospace; }
+.lk-isian { display: flex; gap: 8px; flex-wrap: wrap; }
+.lk-isian input { flex: 1 1 180px; min-width: 0; }
+.lk-stat { margin: 4px 0 0; min-height: 1em; font-size: 13px; }
+.lk-stat.galat, .lk-dasar.galat { color: var(--bahaya); font-weight: 600; }
+.lk-aksi { display: flex; gap: 8px; flex-wrap: wrap; }
+.lk-aksi .btn { min-height: 40px; }
+.lk-tanpa { flex-direction: row; align-items: center; justify-content: space-between; }
+.btn-kecil { min-height: 40px; padding: 0 14px; font-size: 15px; }
+
+/* ---------- Kartu Permintaan (admin) ---------- */
+.pnr-aksi { display: flex; gap: 10px; margin-top: 12px; }
+.pnr-aksi .btn { flex: 1 1 0; min-height: 48px; }
+.pnr-sorot { box-shadow: 0 0 0 3px var(--hijau-teks); }
+.tautan-kartu { background: none; border: 0; color: var(--hijau-teks); text-decoration: underline; font-size: 14px; padding: 6px 0; cursor: pointer; min-height: 36px; }
