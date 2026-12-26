@@ -5,8 +5,12 @@
 var NAMA_BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 var LPLPO_TAB = [
-  { id: "", label: "LPLPO bulanan", render: function (area) { renderLplpoBulanan(area); } }
+  { id: "bulanan", label: "LPLPO bulanan", ket: "Pemakaian, sisa stok, dan lembar permintaan obat bulan itu. Bisa diunduh sebagai Excel.",
+    render: function (area) { renderLplpoBulanan(area); } }
 ];
+
+// Bulan yang dipilih di halaman daftar laporan (kosong = bulan bawaan menurut tanggal).
+var LPLPO_PERIODE = "";
 
 function lplpoNamaBulan(bulan) { // "2026-11" → "November 2026"
   return NAMA_BULAN_ID[Number(bulan.slice(5, 7)) - 1] + " " + bulan.slice(0, 4);
@@ -20,28 +24,168 @@ function lplpoAngka(n, desimal) {
 function renderLplpo(sub) {
   isi.textContent = "";
   isi.appendChild(judul("LPLPO", "Laporan pemakaian dan lembar permintaan obat, dihitung dari mutasi."));
-  var tab = LPLPO_TAB.filter(function (t) { return t.id === (sub || ""); })[0] || LPLPO_TAB[0];
-  if (LPLPO_TAB.length > 1) {
-    var bar = el("div", { class: "tab" }, LPLPO_TAB.map(function (t) {
-      var a = el("a", { href: "#/lplpo" + (t.id ? "/" + t.id : "") }, t.label);
-      if (t === tab) a.setAttribute("aria-current", "page");
-      return a;
-    }));
-    isi.appendChild(bar);
-  }
+  var id = String(sub || "").split("?")[0].replace(/^\/+|\/+$/g, "");
+  var tab = LPLPO_TAB.filter(function (t) { return t.id === id; })[0];
   var area = el("div", { class: "batas-dalam lp-lebar" });
   isi.appendChild(area);
+  if (!tab) { renderDaftarLaporan(area); return; }
+  area.appendChild(el("div", { class: "lp-atas" }, [
+    el("a", { href: "#/lplpo", class: "btn btn-garis" }, "\u2190 Daftar laporan"),
+    el("h2", { class: "lp-judul-laporan" }, tab.label)
+  ]));
   tab.render(area);
 }
 
-function lplpoBulanBawaan() {
-  var h = hariIni(); // laporan yang biasanya dikerjakan = bulan yang baru lewat
-  return lplpoBulanKe(h.slice(0, 7), -1);
+// Bulan bawaan: mulai tanggal ke-N (pengaturan lplpo_hari_ganti_bulan, bawaan 10) = bulan berjalan, sebelum itu = bulan lalu.
+function lplpoBulanBawaan(hariGanti) {
+  var h = hariIni();
+  var bulanIni = h.slice(0, 7);
+  return Number(h.slice(8, 10)) >= (hariGanti > 0 ? hariGanti : 10) ? bulanIni : lplpoBulanKe(bulanIni, -1);
+}
+
+// Bulan untuk satu laporan: dari alamat (?bulan=), kalau tidak ada dari pilihan di daftar laporan, kalau tidak bulan bawaan.
+function lplpoBulanDariAlamat() {
+  var b = bacaQueryHash().bulan || "";
+  return /^\d{4}-\d{2}$/.test(b) ? b : (LPLPO_PERIODE || lplpoBulanBawaan());
+}
+
+// Halaman awal menu LPLPO: hanya daftar laporan, belum memuat data besar.
+function renderDaftarLaporan(area) {
+  var bulan = LPLPO_PERIODE || lplpoBulanBawaan();
+  var tautan = [];
+  var teksBulan = el("strong", {}, lplpoNamaBulan(bulan));
+  var inpBulan = el("input", { type: "month", id: "dl-bulan", value: bulan, "aria-label": "Bulan laporan", style: "height:44px; min-height:0; width:200px; padding:0 10px", hidden: true });
+  var tGanti = el("button", { type: "button", class: "btn btn-garis" }, "Ganti bulan");
+  area.appendChild(el("div", { class: "alat", style: "gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px" }, [
+    el("span", {}, "Bulan laporan:"), teksBulan, inpBulan, tGanti
+  ]));
+  function terapkan(b) {
+    bulan = b; LPLPO_PERIODE = b;
+    teksBulan.textContent = lplpoNamaBulan(b);
+    tautan.forEach(function (a) { a.href = "#/lplpo/" + a.getAttribute("data-id") + "?bulan=" + b; });
+  }
+  tGanti.addEventListener("click", function () {
+    inpBulan.hidden = !inpBulan.hidden;
+    tGanti.textContent = inpBulan.hidden ? "Ganti bulan" : "Selesai";
+    if (!inpBulan.hidden) inpBulan.focus();
+  });
+  inpBulan.addEventListener("change", function () { if (/^\d{4}-\d{2}$/.test(inpBulan.value)) terapkan(inpBulan.value); });
+
+  var daftar = el("div", { class: "lp-kartu-daftar" });
+  LPLPO_TAB.forEach(function (t) {
+    var a = el("a", { href: "#/lplpo/" + t.id + "?bulan=" + bulan, class: "lp-kartu", "data-id": t.id }, [
+      el("strong", {}, t.label), el("span", { class: "pudar" }, t.ket || "")
+    ]);
+    tautan.push(a);
+    daftar.appendChild(a);
+  });
+  area.appendChild(daftar);
+  area.appendChild(el("p", { class: "pudar", style: "font-size:13px; margin-top:12px" },
+    "Data baru dimuat saat sebuah laporan dibuka, dan dipakai ulang untuk laporan berikutnya selama halaman ini tidak ditutup."));
+
+  // Bulan bawaan menurut pengaturan (tanggal ganti bulan). Hanya satu permintaan kecil; gagal = pakai bawaan 10.
+  if (!LPLPO_PERIODE) {
+    LPLPO.daftar("pengaturan", { perPage: 200 }).then(function (d) {
+      if (LPLPO_PERIODE) return;
+      var b = lplpoBulanBawaan(lplpoBacaPengaturan(d.items).hariGantiBulan);
+      if (b !== bulan) { terapkan(b); inpBulan.value = b; LPLPO_PERIODE = ""; }
+    }, function () {});
+  }
+}
+
+// ---------- Data bersama laporan (dimuat sekali, dipakai ulang antar laporan) ----------
+var LPLPO_CACHE = null;
+function lplpoBuangCache() { LPLPO_CACHE = null; }
+
+// Ambil semua halaman satu koleksi. Halaman pertama memberi tahu jumlah halaman; sisanya diambil 4 sekaligus.
+// lapor(halamanSelesai, totalHalaman) dipanggil tiap halaman selesai.
+function lplpoFetchHalaman(koleksi, opts, lapor) {
+  function satu(h) { return LPLPO.daftar(koleksi, Object.assign({}, opts, { page: h, perPage: 500 })); }
+  return satu(1).then(function (d) {
+    var total = d.totalPages || 1;
+    lapor(1, total);
+    if (total <= 1) return d.items;
+    return new Promise(function (ok, gagal) {
+      var hasil = {}, berikut = 2, jalan = 0, selesai = 1, rusak = false;
+      function jalankan() {
+        while (!rusak && jalan < 4 && berikut <= total) {
+          (function (h) {
+            jalan++;
+            satu(h).then(function (x) {
+              hasil[h] = x.items; jalan--; selesai++;
+              lapor(selesai, total);
+              if (selesai >= total) {
+                var semua = d.items.slice();
+                for (var i = 2; i <= total; i++) semua = semua.concat(hasil[i]);
+                ok(semua);
+              } else jalankan();
+            }, function (e) { rusak = true; gagal(e); });
+          })(berikut++);
+        }
+      }
+      jalankan();
+    });
+  });
+}
+
+// Memuat unit, kategori, obat, batch, pengaturan, dan mutasi sampai tanggal akhir. lapor(persen, teks) untuk progress bar.
+// Bila data sudah ada dan sudah mencakup tanggal akhir, langsung dipakai; bila kurang, hanya mutasi tambahannya yang diambil.
+function lplpoMuatData(akhir, lapor) {
+  var c = LPLPO_CACHE;
+  if (c && c.mutasiAkhir && akhir <= c.mutasiAkhir) { lapor(100, "Data sudah dimuat."); return Promise.resolve(c); }
+  var bobot = { unit: 5, kategori: 5, obat: 15, batch: 15, pengaturan: 5, mutasi: 55 };
+  var kemajuan = {}, teksTahap = { unit: "unit", kategori: "kategori", obat: "obat", batch: "batch", mutasi: "mutasi" };
+  function laporTahap(nama) {
+    return function (h, t) {
+      kemajuan[nama] = h / t;
+      var persen = 0;
+      Object.keys(bobot).forEach(function (k) { persen += bobot[k] * (kemajuan[k] || 0); });
+      lapor(Math.min(99, Math.round(persen)), "Memuat " + (teksTahap[nama] || nama) + (t > 1 ? " (halaman " + h + " dari " + t + ")" : "") + "...");
+    };
+  }
+  var tugas = [];
+  if (!c) {
+    tugas.push(lplpoFetchHalaman("unit", { sort: "nama" }, laporTahap("unit")));
+    tugas.push(lplpoFetchHalaman("kategori", { sort: "urutan" }, laporTahap("kategori")));
+    tugas.push(lplpoFetchHalaman("daftar_obat", { sort: "kode" }, laporTahap("obat")));
+    tugas.push(lplpoFetchHalaman("batch", { sort: "id" }, laporTahap("batch")));
+    tugas.push(LPLPO.daftar("pengaturan", { perPage: 200 }).then(function (d) { kemajuan.pengaturan = 1; return d.items; }, function () { kemajuan.pengaturan = 1; return []; }));
+  }
+  var filter = c
+    ? 'tanggal > "' + c.mutasiAkhir + ' 23:59:59" && tanggal <= "' + akhir + ' 23:59:59"'
+    : 'tanggal <= "' + akhir + ' 23:59:59"';
+  var pMutasi = lplpoFetchHalaman("mutasi", { sort: "tanggal,id", filter: filter }, laporTahap("mutasi"));
+  return Promise.all([Promise.all(tugas), pMutasi]).then(function (h) {
+    if (!c) {
+      c = { unit: h[0][0], kategori: h[0][1], obat: h[0][2], batch: h[0][3], pengaturan: lplpoBacaPengaturan(h[0][4]), mutasi: h[1] };
+    } else {
+      c.mutasi = c.mutasi.concat(h[1]);
+    }
+    c.mutasiAkhir = akhir;
+    LPLPO_CACHE = c;
+    lapor(100, "Selesai.");
+    return c;
+  });
+}
+
+// Progress bar. Mengembalikan { perbarui(persen, teks) }.
+function lplpoProgres(wadah) {
+  var isi = el("div", { class: "lp-progres-isi" });
+  var batang = el("div", { class: "lp-progres", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0", "aria-label": "Kemajuan memuat data" }, [isi]);
+  var teks = el("p", { class: "status-koneksi", "aria-live": "polite" }, "Menyiapkan...");
+  wadah.appendChild(el("div", { class: "lp-progres-kotak" }, [batang, teks]));
+  return {
+    perbarui: function (persen, t) {
+      isi.style.width = persen + "%";
+      batang.setAttribute("aria-valuenow", String(persen));
+      if (t) teks.textContent = t + " " + persen + "%";
+    }
+  };
 }
 
 function renderLplpoBulanan(area) {
   var s = {
-    bulan: lplpoBulanBawaan(), cache: null, hasil: null, nilai: {}, itemId: {}, itemAda: null,
+    bulan: lplpoBulanDariAlamat(), cache: null, hasil: null, nilai: {}, itemId: {}, itemAda: null,
     cari: "", hanyaMinta: false, sibuk: false
   };
 
@@ -56,6 +200,7 @@ function renderLplpoBulanan(area) {
   var pesan = el("p", { class: "pesan", hidden: true });
   var ringkas = el("p", { class: "pudar", style: "margin:8px 0" });
   var hasilArea = el("div");
+  var progres = null;
 
   area.appendChild(el("div", { class: "alat", style: "gap:8px; flex-wrap:wrap; align-items:flex-end" }, [
     el("div", { class: "field" }, [el("label", { "for": "lp-bulan" }, "Bulan pemakaian"), inpBulan]),
@@ -78,27 +223,7 @@ function renderLplpoBulanan(area) {
 
   // ---------- Muat data ----------
   function ambilData() {
-    var akhir = lplpoAkhirBulan(s.bulan);
-    var c = s.cache;
-    var perluMutasi = !c || !c.mutasiAkhir || akhir > c.mutasiAkhir;
-    var tugas = [];
-    if (!c) {
-      tugas.push(fetchSemua("unit", { sort: "nama" }));
-      tugas.push(fetchSemua("kategori", { sort: "urutan" }));
-      tugas.push(fetchSemua("daftar_obat", { sort: "kode" }));
-      tugas.push(fetchSemua("batch", { sort: "id" }));
-      tugas.push(LPLPO.daftar("pengaturan", { perPage: 200 }).then(function (d) { return d.items; }, function () { return []; }));
-    }
-    var pMutasi = perluMutasi
-      ? fetchSemua("mutasi", { sort: "tanggal,id", filter: 'tanggal <= "' + akhir + ' 23:59:59"' })
-      : Promise.resolve(c.mutasi);
-    return Promise.all([Promise.all(tugas), pMutasi]).then(function (h) {
-      if (!c) {
-        c = s.cache = { unit: h[0][0], kategori: h[0][1], obat: h[0][2], batch: h[0][3], pengaturan: lplpoBacaPengaturan(h[0][4]) };
-      }
-      if (perluMutasi) { c.mutasi = h[1]; c.mutasiAkhir = akhir; }
-      return c;
-    });
+    return lplpoMuatData(lplpoAkhirBulan(s.bulan), function (persen, teks) { if (progres) progres.perbarui(persen, teks); }).then(function (c) { s.cache = c; return c; });
   }
 
   // Permintaan tersimpan (koleksi lplpo_item) bulan ini dan bulan lalu. Koleksi belum dibuat → itemAda = false.
@@ -124,7 +249,7 @@ function renderLplpoBulanan(area) {
     s.bulan = inpBulan.value;
     tampilPesan("");
     hasilArea.textContent = "";
-    hasilArea.appendChild(el("p", { class: "status-koneksi" }, "Memuat mutasi dan menghitung... (pertama kali bisa lebih lama)"));
+    progres = lplpoProgres(hasilArea);
     s.sibuk = true;
     Promise.all([ambilData(), ambilItem()]).then(function (h) {
       s.sibuk = false;
@@ -269,7 +394,7 @@ function renderLplpoBulanan(area) {
   });
 
   tTampil.addEventListener("click", function () { muat(); });
-  tMuat.addEventListener("click", function () { s.cache = null; muat(); });
+  tMuat.addEventListener("click", function () { lplpoBuangCache(); s.cache = null; muat(); });
   inpBulan.addEventListener("keydown", function (e) { if (e.key === "Enter") muat(); });
   var timerCari = null;
   inpCari.addEventListener("input", function () {

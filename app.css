@@ -347,6 +347,10 @@
 
 .kategori { background: var(--hijau-muda); color: var(--tinta); }
 .lencana.netral { background: var(--garis); color: var(--tinta); }
+.lencana-kecil { font-size: 11px; padding: 1px 6px; font-weight: 500; vertical-align: middle; }
+.ikon-tautan { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--garis); color: var(--tinta-pudar); text-decoration: none; font-size: 15px; line-height: 1; }
+.ikon-tautan:hover, .ikon-tautan:focus-visible { color: var(--tinta); background: var(--garis); }
+.ikon-tautan[hidden] { display: none; }
 
 @media (max-width: 720px) {
   .alat .cari { flex: 1 1 100%; }
@@ -1249,3 +1253,15 @@ tr.ks-tr-masuk td:last-child { color: var(--tinta); }
 .pnr-aksi .btn { flex: 1 1 0; min-height: 48px; }
 .pnr-sorot { box-shadow: 0 0 0 3px var(--hijau-teks); }
 .tautan-kartu { background: none; border: 0; color: var(--hijau-teks); text-decoration: underline; font-size: 14px; padding: 6px 0; cursor: pointer; min-height: 36px; }
+
+/* LPLPO: daftar laporan, bilah atas laporan, progress bar */
+.lp-kartu-daftar { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.lp-kartu { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--kartu); border: 1px solid var(--garis); border-radius: var(--radius-kartu, 12px); text-decoration: none; color: inherit; }
+.lp-kartu:hover, .lp-kartu:focus-visible { border-color: var(--hijau, #0F7B5F); }
+.lp-kartu strong { font-size: 17px; }
+.lp-kartu span { font-size: 14px; }
+.lp-atas { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+.lp-judul-laporan { margin: 0; font-size: 20px; }
+.lp-progres-kotak { max-width: 560px; margin: 16px 0; }
+.lp-progres { height: 12px; border-radius: 6px; background: var(--garis); overflow: hidden; }
+.lp-progres-isi { height: 100%; width: 0; background: var(--hijau, #0F7B5F); transition: width .2s ease; }

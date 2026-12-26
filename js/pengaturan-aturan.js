@@ -37,6 +37,7 @@ var DAFTAR_ATURAN = [
     { kunci: "lplpo_rerata_pendek_bulan", label: "Rata-rata jangka pendek (bulan)", jenis: "angka", bawaan: "3", maks: 12, ket: "Dipakai untuk menghitung saran permintaan." },
     { kunci: "lplpo_batas_kecukupan_bulan", label: "Perlu meminta bila kecukupan di bawah (bulan)", jenis: "angka", bawaan: "4", maks: 24, ket: "Tingkat kecukupan di bawah angka ini berarti obat perlu diminta." },
     { kunci: "lplpo_target_bulan", label: "Target permintaan (bulan pemakaian)", jenis: "angka", bawaan: "6", maks: 36, ket: "Permintaan diisi sampai stok setara sekian bulan pemakaian." },
+    { kunci: "lplpo_hari_ganti_bulan", label: "Bulan bawaan LPLPO berganti pada tanggal", jenis: "angka", bawaan: "10", maks: 28, ket: "Mulai tanggal ini halaman LPLPO membuka bulan berjalan; sebelum itu membuka bulan lalu." },
     { kunci: "lplpo_nama_puskesmas", label: "Nama puskesmas", jenis: "teks", bawaan: "Tambang Ulang", ket: "Pada kepala laporan." },
     { kunci: "lplpo_jumlah_pustu", label: "Jumlah pustu", jenis: "teks", bawaan: "2", ket: "Pada kepala laporan." },
     { kunci: "lplpo_jumlah_bidan_desa", label: "Jumlah bidan desa", jenis: "teks", bawaan: "9", ket: "Pada kepala laporan." }

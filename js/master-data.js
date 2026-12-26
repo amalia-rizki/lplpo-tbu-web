@@ -60,6 +60,18 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
         if (String(o[0]) === String(nilai || "")) op.selected = true;
         return op;
       }));
+    } else if (k.jenis === "pilih_baru") {
+      // Pilihan dari daftar yang ada + "Tulis bagian baru..." (kolom teks muncul bila dipilih)
+      var ada = k.opsi.slice();
+      var sekarang = nilai === undefined || nilai === null ? "" : String(nilai);
+      if (sekarang && ada.indexOf(sekarang) < 0) ada.push(sekarang);
+      inp = el("select", { id: id, class: "mob-inp" }, [el("option", { value: "" }, "(kosong)")].concat(
+        ada.map(function (o) { var op = el("option", { value: o }, o); if (o === sekarang) op.selected = true; return op; }),
+        [el("option", { value: "__baru__" }, "Tulis baru...")]
+      ));
+      var tulis = el("input", { type: "text", class: "mob-inp", autocomplete: "off", hidden: true, placeholder: "Nama baru, mis. PROGRAM GIZI", "aria-label": k.label + " (baru)" });
+      inp.addEventListener("change", function () { tulis.hidden = inp.value !== "__baru__"; if (!tulis.hidden) tulis.focus(); });
+      kontrol[k.kunci + "__baru"] = tulis;
     } else if (k.jenis === "centang") {
       inp = el("input", { type: "checkbox", id: id });
       inp.checked = !!nilai;
@@ -73,6 +85,7 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
     }
     kontrol[k.kunci] = inp;
     var anak = [el("label", { "for": id }, k.label + (k.wajib ? " *" : "")), inp];
+    if (kontrol[k.kunci + "__baru"]) anak.push(kontrol[k.kunci + "__baru"]);
     if (k.bantuan) anak.push(el("div", { class: "pudar", style: "font-size:12px" }, k.bantuan));
     baris.push(el("div", { class: "field" }, anak));
   });
@@ -91,6 +104,10 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
       if (k.baca) continue;
       var el1 = kontrol[k.kunci];
       var v = k.jenis === "centang" ? el1.checked : el1.value.trim();
+      if (k.jenis === "pilih_baru" && v === "__baru__") {
+        v = kontrol[k.kunci + "__baru"].value.trim().toUpperCase();
+        if (!v) { pesan.textContent = "Tulis nama " + k.label.toLowerCase() + " yang baru."; pesan.hidden = false; kontrol[k.kunci + "__baru"].focus(); return; }
+      }
       if (k.jenis === "angka") {
         var angka = v === "" ? 0 : Number(v.replace(",", "."));
         if (!isFinite(angka) || angka < 0) {
@@ -130,13 +147,15 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
 function daftarObat(area) {
   var s = { hal: 1, teks: "", kat: "", status: "aktif", urut: "kode", seri: 0, timer: null };
   var daftarKategoriObat = []; // diisi dari server, dipakai di formulir ubah
+  var daftarBagian = [];       // nama bagian LPLPO yang sudah ada, urut seperti di laporan
 
   var cari = el("input", { type: "search", class: "cari", id: "cari-obat", placeholder: "Cari nama atau kode obat", autocomplete: "off" });
   var pilKat = el("select", { class: "pilih", id: "pilih-kategori" }, [el("option", { value: "" }, "Semua kategori")]);
   var pilStatus = el("select", { class: "pilih", id: "pilih-status" }, [
     el("option", { value: "aktif" }, "Obat aktif"),
     el("option", { value: "nonaktif" }, "Obat nonaktif"),
-    el("option", { value: "" }, "Semua status")
+    el("option", { value: "" }, "Semua status"),
+    el("option", { value: "sembunyi" }, "Tersembunyi")
   ]);
   var pilUrut = el("select", { class: "pilih", id: "pilih-urut" }, [
     el("option", { value: "kode" }, "Urut: Kode"),
@@ -183,6 +202,19 @@ function daftarObat(area) {
     });
   }, function () {});
 
+  // Bagian LPLPO yang sudah dipakai, berurutan menurut urutan_lplpo (judul bagian muncul sekali per bagian).
+  function muatBagian() {
+    return fetchSemua("daftar_obat", { filter: 'bagian_lplpo != ""', sort: "urutan_lplpo" }).then(function (semua) {
+      var lihat = {}, hasil = [];
+      semua.forEach(function (o) {
+        var b = String(o.bagian_lplpo || "").trim();
+        if (b && !lihat[b]) { lihat[b] = 1; hasil.push(b); }
+      });
+      daftarBagian = hasil;
+    }, function () {});
+  }
+  muatBagian();
+
   function saring() {
     var f = [];
     var t = s.teks.replace(/["\\]/g, "").trim();
@@ -192,6 +224,7 @@ function daftarObat(area) {
     if (s.kat) f.push('kategori = "' + s.kat.replace(/["\\]/g, "") + '"');
     if (s.status === "aktif") f.push("aktif = true");
     if (s.status === "nonaktif") f.push("aktif = false");
+    if (s.status === "sembunyi") f.push("sembunyi_lplpo = true");
     return f.join(" && ");
   }
 
@@ -204,7 +237,9 @@ function daftarObat(area) {
       return;
     }
     var kolom = [
-      { judul: "Nama obat", utama: true, isi: function (b) { return b.nama_utama; } },
+      { judul: "Nama obat", utama: true, isi: function (b) {
+        return b.sembunyi_lplpo ? [b.nama_utama + " ", el("span", { class: "lencana netral lencana-kecil", title: "Obat ini tidak tampil di halaman LPLPO" }, "Tersembunyi")] : b.nama_utama;
+      } },
       { judul: "Kode", isi: function (b) { return b.kode; } },
       { judul: "Kategori", isi: function (b) { return lencanaKategori(b.expand && b.expand.kategori); } },
       { judul: "Satuan", isi: function (b) { return b.satuan; } },
@@ -245,8 +280,8 @@ function daftarObat(area) {
         bantuan: "Isi per berapa saran permintaan dibulatkan ke atas (mis. 100 = per box 100). Kosong = dibulatkan ke bilangan bulat." },
       { kunci: "rerata_manual", label: "Rerata/Bulan manual (LPLPO)", jenis: "angka",
         bantuan: "Kosong = dihitung otomatis dari pengeluaran beberapa bulan terakhir. Isi bila mau memakai angka sendiri." },
-      { kunci: "bagian_lplpo", label: "Bagian di LPLPO", jenis: "teks",
-        bantuan: "Judul bagian pada laporan LPLPO, mis. OBAT GENERIK atau PROGRAM GIZI. Biasanya diisi dari skrip seed_urutan_lplpo.py." },
+      { kunci: "bagian_lplpo", label: "Bagian di LPLPO", jenis: "pilih_baru", opsi: daftarBagian,
+        bantuan: "Judul bagian pada laporan LPLPO. Pilih dari yang ada; bagian baru hanya bila memang perlu." },
       { kunci: "urutan_lplpo", label: "Urutan di LPLPO", jenis: "angka",
         bantuan: "Nomor urut di laporan LPLPO. Boleh desimal untuk menyisipkan, mis. 12,5 = di antara urutan 12 dan 13. Kosong = masuk bagian Belum diurutkan." },
       { kunci: "sembunyi_lplpo", label: "Sembunyikan dari LPLPO", jenis: "centang",
@@ -274,6 +309,15 @@ function daftarObat(area) {
   pilKat.addEventListener("change", function () { s.kat = pilKat.value; s.hal = 1; muat(); });
   pilStatus.addEventListener("change", function () { s.status = pilStatus.value; s.hal = 1; muat(); });
   pilUrut.addEventListener("change", function () { s.urut = pilUrut.value; s.hal = 1; muat(); });
+
+  // Dibuka dari tautan (mis. ikon di kartu stok): #/pengaturan/obat?kode=A-001 → cari kode itu dan buka formulirnya.
+  var kodeTujuan = (bacaQueryHash().kode || "").replace(/["\\]/g, "").trim();
+  if (kodeTujuan) {
+    cari.value = kodeTujuan; s.teks = kodeTujuan; s.status = ""; pilStatus.value = "";
+    LPLPO.daftar("daftar_obat", { perPage: 1, filter: 'kode = "' + kodeTujuan + '"' }).then(function (d) {
+      if (d.items && d.items[0]) ubahObat(d.items[0]);
+    }, function () {});
+  }
   muat();
 }
 
@@ -778,7 +822,9 @@ function daftarUnit(area) {
                 bantuan: "Tipe menentukan jenis mutasi (sumber = masuk, penerima = keluar), jadi tidak diubah di sini." },
               { kunci: "nama", label: "Nama unit", jenis: "teks", wajib: true },
               { kunci: "kategori_unit", label: "Kategori unit", jenis: "pilih",
-                opsi: [["reguler", "Reguler"], ["non_reguler", "Non-reguler"], ["luar", "Luar"]] }
+                opsi: [["reguler", "Reguler"], ["non_reguler", "Non-reguler"], ["luar", "Luar"]] },
+              { kunci: "urutan_register", label: "Urutan di Register", jenis: "angka",
+                bantuan: "Urutan kolom unit di LPLPO → Register (1 paling kiri). Kosong = menurut nama, setelah yang berurutan. Field urutan_register (number) harus ada di koleksi unit." }
             ], muat);
           });
           return t;

@@ -7,7 +7,8 @@ var LPLPO_PENGATURAN = [
   ["lplpo_rerata_bulan", 12, 36, "Rerata/Bulan otomatis = rata-rata pengeluaran sekian bulan penuh sebelum bulan laporan."],
   ["lplpo_rerata_pendek_bulan", 3, 12, "Rata-rata jangka pendek (dipakai hitungan permintaan) = sekian bulan penuh sebelum bulan laporan."],
   ["lplpo_batas_kecukupan_bulan", 4, 24, "Tingkat kecukupan di bawah angka ini (bulan) dianggap perlu meminta."],
-  ["lplpo_target_bulan", 6, 36, "Permintaan diisi sampai stok setara sekian bulan pemakaian."]
+  ["lplpo_target_bulan", 6, 36, "Permintaan diisi sampai stok setara sekian bulan pemakaian."],
+  ["lplpo_hari_ganti_bulan", 10, 28, "Bulan bawaan halaman LPLPO: mulai tanggal ini = bulan berjalan, sebelum itu = bulan lalu."]
 ];
 
 // Teks (bukan angka): nama puskesmas dan jumlah pustu/bidan untuk kepala laporan.
@@ -28,6 +29,7 @@ function lplpoBacaPengaturan(items) {
     rerataPendekBulan: Math.floor(angka(LPLPO_PENGATURAN[1][0], LPLPO_PENGATURAN[1][1], LPLPO_PENGATURAN[1][2])),
     batasKecukupan: angka(LPLPO_PENGATURAN[2][0], LPLPO_PENGATURAN[2][1], LPLPO_PENGATURAN[2][2]),
     targetBulan: angka(LPLPO_PENGATURAN[3][0], LPLPO_PENGATURAN[3][1], LPLPO_PENGATURAN[3][2]),
+    hariGantiBulan: Math.floor(angka(LPLPO_PENGATURAN[4][0], LPLPO_PENGATURAN[4][1], LPLPO_PENGATURAN[4][2])),
     namaPuskesmas: teks("lplpo_nama_puskesmas"),
     jumlahPustu: teks("lplpo_jumlah_pustu"),
     jumlahBidanDesa: teks("lplpo_jumlah_bidan_desa")

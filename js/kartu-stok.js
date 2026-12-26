@@ -383,8 +383,11 @@ function renderKartuObat(area, obatIdAwal) {
     var labelSatuan = el("span", { class: "status-koneksi ks-satuan-label" }, "");
     var areaHasil;
 
+    var tautanObat = el("a", { href: "#/pengaturan/obat", class: "ikon-tautan", title: "Buka pengaturan obat ini", "aria-label": "Buka pengaturan obat ini", hidden: true }, "\u2699");
     function tampilkan(obat) {
       labelSatuan.textContent = obat.satuan ? "Satuan: " + obat.satuan : "";
+      tautanObat.href = "#/pengaturan/obat?kode=" + encodeURIComponent(obat.kode || "");
+      tautanObat.hidden = !obat.kode;
       // Perbarui alamat tanpa memicu render ulang halaman
       try { history.replaceState(null, "", "#/stok/obat/" + obat.id); } catch (e) {}
       muatKartuStok(obat, areaHasil);
@@ -392,7 +395,7 @@ function renderKartuObat(area, obatIdAwal) {
 
     var cariEl = buatCariObat(obatList, tampilkan);
     var kembali = el("a", { href: "#/stok", class: "btn btn-garis" }, "← Daftar stok");
-    area.appendChild(el("div", { class: "ks-cari-baris" }, [kembali, cariEl, labelSatuan]));
+    area.appendChild(el("div", { class: "ks-cari-baris" }, [kembali, cariEl, labelSatuan, tautanObat]));
 
     areaHasil = el("div", { class: "batas-dalam" }, [
       el("p", { class: "status-koneksi" }, "Pilih obat untuk melihat kartu stok.")
