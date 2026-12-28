@@ -204,9 +204,21 @@ function renderLinkUnit(area) {
     if (adaNoWa && navigator.contacts && navigator.contacts.select && window.ContactsManager) {
       var tKontak = el("button", { type: "button", class: "btn btn-garis btn-kecil" }, "Pilih dari kontak");
       tKontak.addEventListener("click", function () {
-        navigator.contacts.select(["tel"], { multiple: false }).then(function (h) {
-          if (h && h[0] && h[0].tel && h[0].tel[0]) { inpWa.value = h[0].tel[0]; simpanNo(); }
-        }, function () {});
+        function gagalKontak(err) {
+          var n = err && err.name;
+          stat.textContent = (n === "SecurityError" || n === "NotAllowedError" || n === "NotSupportedError")
+            ? "Browser ini memblokir akses kontak. Ketik nomornya manual, atau coba buka di Chrome."
+            : "Kontak tidak bisa dibuka (" + (n || "error") + "). Ketik nomornya manual.";
+          stat.className = "lk-stat galat";
+        }
+        stat.textContent = ""; stat.className = "lk-stat";
+        try {
+          navigator.contacts.select(["tel"], { multiple: false }).then(function (h) {
+            if (!h || !h.length) return; /* dibatalkan */
+            if (h[0].tel && h[0].tel[0]) { inpWa.value = h[0].tel[0]; simpanNo(); }
+            else { stat.textContent = "Kontak itu tidak punya nomor telepon."; stat.className = "lk-stat galat"; }
+          }, gagalKontak);
+        } catch (e) { gagalKontak(e); }
       });
       barisWa.push(tKontak);
     }
