@@ -212,12 +212,24 @@ function renderLinkUnit(area) {
           stat.className = "lk-stat galat";
         }
         stat.textContent = ""; stat.className = "lk-stat";
+        function hasil(h) {
+          if (!h || !h.length) return; /* dibatalkan */
+          if (h[0].tel && h[0].tel[0]) { inpWa.value = h[0].tel[0]; simpanNo(); }
+          else { stat.textContent = "Kontak itu tidak punya nomor telepon."; stat.className = "lk-stat galat"; }
+        }
+        function gagalKedua(err) {
+          if (err && err.name === "TypeError") {
+            stat.textContent = "Browser ini belum bisa membuka daftar kontak (Brave sering begini). Ketik nomornya manual, atau buka di Chrome.";
+            stat.className = "lk-stat galat";
+          } else gagalKontak(err);
+        }
         try {
-          navigator.contacts.select(["tel"], { multiple: false }).then(function (h) {
-            if (!h || !h.length) return; /* dibatalkan */
-            if (h[0].tel && h[0].tel[0]) { inpWa.value = h[0].tel[0]; simpanNo(); }
-            else { stat.textContent = "Kontak itu tidak punya nomor telepon."; stat.className = "lk-stat galat"; }
-          }, gagalKontak);
+          navigator.contacts.select(["tel"], { multiple: false }).then(hasil, function (err) {
+            if (err && err.name === "TypeError") {
+              /* sebagian browser menolak opsi; coba tanpa opsi */
+              try { navigator.contacts.select(["tel"]).then(hasil, gagalKedua); } catch (e2) { gagalKedua(e2); }
+            } else gagalKontak(err);
+          });
         } catch (e) { gagalKontak(e); }
       });
       barisWa.push(tKontak);
