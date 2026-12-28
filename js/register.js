@@ -132,6 +132,7 @@ function renderLplpoRegister(area) {
   var tTampil = el("button", { type: "button", class: "btn btn-utama" }, "Tampilkan");
   var tMuat = el("button", { type: "button", class: "btn btn-garis" }, "Muat ulang data");
   var tUnduh = el("button", { type: "button", class: "btn btn-garis" }, "Unduh Excel");
+  var tPratinjau = el("button", { type: "button", class: "btn btn-garis" }, "Pratinjau kertas");
   var inpCari = el("input", { type: "search", class: "cari", placeholder: "Cari nama atau kode obat", autocomplete: "off", "aria-label": "Cari obat" });
   var pesan = el("p", { class: "pesan", hidden: true });
   var ringkas = el("p", { class: "pudar", style: "margin:8px 0" });
@@ -144,7 +145,7 @@ function renderLplpoRegister(area) {
   ]));
   area.appendChild(pesan);
   area.appendChild(ringkas);
-  area.appendChild(el("div", { class: "alat", style: "gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0" }, [inpCari, tUnduh]));
+  area.appendChild(el("div", { class: "alat", style: "gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0" }, [inpCari, tPratinjau, tUnduh]));
   area.appendChild(hasilArea);
 
   function tampilPesan(teks, galat) {
@@ -227,6 +228,11 @@ function renderLplpoRegister(area) {
     if (!s.hasil) { tampilPesan("Tampilkan laporan dulu.", true); return; }
     var blob = buatXlsx(registerLembarExcel(s.hasil, s.cache.pengaturan));
     unduhBlob(blob, "Register " + registerNamaPeriode(s.hasil.dari, s.hasil.sampai) + ".xlsx");
+  });
+  tPratinjau.addEventListener("click", function () {
+    if (!s.hasil) { tampilPesan("Tampilkan laporan dulu.", true); return; }
+    bukaPreviewKertas({ judul: "Register " + registerNamaPeriode(s.hasil.dari, s.hasil.sampai), lembar: registerLembarExcel(s.hasil, s.cache.pengaturan)[0],
+      jenis: "register", bulan: s.hasil.sampai, tanggal: lplpoAkhirBulan(s.hasil.sampai), pengaturan: s.cache.pengaturan });
   });
   tTampil.addEventListener("click", function () { muat(); });
   tMuat.addEventListener("click", function () { lplpoBuangCache(); s.cache = null; muat(); });

@@ -194,6 +194,7 @@ function renderLplpoBulanan(area) {
   var tMuat = el("button", { type: "button", class: "btn btn-garis" }, "Muat ulang data");
   var tSimpan = el("button", { type: "button", class: "btn btn-garis" }, "Simpan permintaan");
   var tUnduh = el("button", { type: "button", class: "btn btn-garis" }, "Unduh Excel");
+  var tPratinjau = el("button", { type: "button", class: "btn btn-garis" }, "Pratinjau kertas");
   var tReset = el("button", { type: "button", class: "btn btn-garis" }, "Kembalikan ke saran");
   var inpCari = el("input", { type: "search", class: "cari", placeholder: "Cari nama atau kode obat", autocomplete: "off", "aria-label": "Cari obat" });
   var cbMinta = el("input", { type: "checkbox", id: "lp-minta" });
@@ -211,7 +212,7 @@ function renderLplpoBulanan(area) {
   area.appendChild(el("div", { class: "alat", style: "gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0" }, [
     inpCari,
     el("label", { "for": "lp-minta", style: "display:flex; gap:6px; align-items:center" }, [cbMinta, document.createTextNode("Hanya yang perlu diminta")]),
-    tSimpan, tReset, tUnduh
+    tSimpan, tReset, tPratinjau, tUnduh
   ]));
   area.appendChild(hasilArea);
 
@@ -393,6 +394,14 @@ function renderLplpoBulanan(area) {
     unduhBlob(blob, "LPLPO " + lplpoNamaBulan(s.hasil.bulan) + ".xlsx");
   });
 
+  tPratinjau.addEventListener("click", function () {
+    if (!s.hasil) { tampilPesan("Tampilkan laporan dulu.", true); return; }
+    var salah = s.hasil.baris.filter(function (b) { return isNaN(nilaiAngka(b.obat.id)); }).length;
+    if (salah) { tampilPesan(salah + " isian permintaan bukan angka. Perbaiki dulu.", true); return; }
+    var lembar = lplpoLembarExcel(s.hasil, s.cache, function (id) { return nilaiAngka(id); })[0];
+    bukaPreviewKertas({ judul: "LPLPO " + lplpoNamaBulan(s.hasil.bulan), lembar: lembar, jenis: "bulanan", bulan: s.hasil.bulanMinta,
+      tanggal: s.hasil.bulanMinta + "-01", pengaturan: s.cache.pengaturan });
+  });
   tTampil.addEventListener("click", function () { muat(); });
   tMuat.addEventListener("click", function () { lplpoBuangCache(); s.cache = null; muat(); });
   inpBulan.addEventListener("keydown", function (e) { if (e.key === "Enter") muat(); });
