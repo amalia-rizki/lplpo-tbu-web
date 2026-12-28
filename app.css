@@ -1215,12 +1215,19 @@ tr.ks-tr-masuk td:last-child { color: var(--tinta); }
 .pnr-diminta { flex: 0 0 auto; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: var(--garis); color: var(--tinta); white-space: nowrap; }
 
 /* LPLPO bulanan */
-.lp-gulung { overflow: auto; max-height: 72vh; border: 1px solid var(--garis); border-radius: 8px; background: var(--kartu); }
+.lp-gulung { overflow: auto; max-height: max(320px, calc(100vh - 130px)); max-height: max(320px, calc(100dvh - 130px)); border: 1px solid var(--garis); border-radius: 8px; background: var(--kartu); }
 .lp-tabel { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 .lp-tabel th, .lp-tabel td { padding: 5px 6px; border-bottom: 1px solid var(--garis); white-space: nowrap; }
-.lp-tabel td:nth-child(2) { white-space: normal; min-width: 220px; }
+.lp-tabel td:nth-child(2) { white-space: normal; min-width: 180px; max-width: 220px; }
 .lp-tabel th { position: sticky; top: 0; z-index: 2; background: var(--kartu); text-align: left; border-bottom: 2px solid var(--garis-isian); }
 .lp-tabel th.n, .lp-tabel td.n { text-align: right; }
+/* Kolom Nama obat menempel di kiri saat tabel digulir ke samping; kepala tabel menempel di atas (th di atas) */
+.lp-tabel th:nth-child(2), .lp-tabel td:nth-child(2) { position: sticky; left: 0; z-index: 1; background: var(--kartu); box-shadow: 1px 0 0 var(--garis-isian); }
+.lp-tabel th:nth-child(2) { z-index: 3; }
+.lp-bagian td { z-index: 1; }
+@media (max-width: 640px) {
+  .lp-tabel td:nth-child(2) { min-width: 120px; max-width: 150px; }
+}
 .lp-tabel td.tengah { text-align: center; color: inherit; }
 .lp-bagian td { background: var(--garis); font-weight: 700; position: sticky; left: 0; }
 .lp-kurang { color: var(--bahaya); font-weight: 700; }
