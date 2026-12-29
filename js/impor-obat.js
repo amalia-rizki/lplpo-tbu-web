@@ -105,6 +105,27 @@ function imporSaranGolongan(o) {
   return "";
 }
 
+// Saran berdasarkan obat yang sudah terisi: golongan terbanyak pada kategori + satuan yang sama
+// (min. 3 obat terisi dan ≥ 70% sama), lalu pada kategori yang sama; bila tidak meyakinkan, pakai tebakan kata kunci.
+function imporBangunSaran(semua) {
+  var gKS = {}, gK = {};
+  function tambah(peta, kunci, g) { var m = peta[kunci] || (peta[kunci] = { n: 0, c: {} }); m.n++; m.c[g] = (m.c[g] || 0) + 1; }
+  semua.forEach(function (o) {
+    if (!o.golongan) return;
+    tambah(gKS, (o.kategori || "") + "|" + String(o.satuan || "").toLowerCase(), o.golongan);
+    tambah(gK, o.kategori || "", o.golongan);
+  });
+  function menang(m) {
+    if (!m || m.n < 3) return "";
+    var top = "", n = 0;
+    Object.keys(m.c).forEach(function (g) { if (m.c[g] > n) { n = m.c[g]; top = g; } });
+    return n / m.n >= 0.7 ? top : "";
+  }
+  return function (o) {
+    return menang(gKS[(o.kategori || "") + "|" + String(o.satuan || "").toLowerCase()]) || menang(gK[o.kategori || ""]) || imporSaranGolongan(o);
+  };
+}
+
 function imporNomor(teks) {
   var s = String(teks).trim().replace(",", ".");
   if (s === "" || !/^\d+(\.\d+)?$/.test(s)) return null;
@@ -141,6 +162,7 @@ function bukaImporObat(onSelesai) {
     muatObat().then(function (semua) {
       tUnduh.disabled = false; tampilPesan("", false);
       var aktif = semua.filter(function (o) { return o.aktif !== false; });
+      var saran = imporBangunSaran(semua);
       var baris = [[
         { v: "Kode", g: "header" }, { v: "Nama obat", g: "header" }, { v: "Satuan", g: "header" }, { v: "Kategori", g: "header" },
         { v: "Golongan / rak", g: "header" }, { v: "Satuan kemasan", g: "header" }, { v: "Saran golongan (tidak diimpor)", g: "header" }
@@ -150,16 +172,16 @@ function bukaImporObat(onSelesai) {
         baris.push([
           { v: o.kode || "", g: "teks" }, { v: o.nama_utama || "", g: "teks" }, { v: o.satuan || "", g: "teks" }, { v: kat, g: "teks" },
           { v: o.golongan || "", g: "teks" }, o.satuan_kemasan ? { v: Number(o.satuan_kemasan), g: "angka" } : { v: "", g: "teks" },
-          { v: o.golongan ? "" : imporSaranGolongan(o), g: "teks" }
+          { v: o.golongan ? "" : saran(o), g: "teks" }
         ]);
       });
       var petunjuk = [
         [{ v: "Petunjuk", g: "judul" }],
         [{ v: "Isi hanya kolom Golongan / rak dan Satuan kemasan di lembar Obat. Kolom lain jangan diubah (kode dipakai untuk mencocokkan).", g: "teks" }],
-        [{ v: "Golongan / rak: huruf kecil, mis. tablet, sirup, infus, injeksi, luar, narkotika, psikotropika. Nilainya harus sudah ada di PocketBase bila field golongan berjenis select.", g: "teks" }],
+        [{ v: "Golongan / rak: huruf kecil, mis. tablet, sirup, infus, injeksi, luar, alkes, reagen, narkotika, psikotropika. Nilainya harus sudah ada di PocketBase bila field golongan berjenis select.", g: "teks" }],
         [{ v: "Satuan kemasan: angka, mis. 100 = saran permintaan LPLPO dibulatkan per 100.", g: "teks" }],
         [{ v: "Sel kosong = tidak diubah. Isi tanda - untuk mengosongkan isi yang sudah ada.", g: "teks" }],
-        [{ v: "Kolom Saran golongan hanya tebakan dari nama dan satuan; salin ke kolom Golongan / rak bila cocok.", g: "teks" }]
+        [{ v: "Kolom Saran golongan hanya tebakan (mengikuti obat yang sudah terisi pada kategori dan satuan yang sama, atau dari kata di nama); salin ke kolom Golongan / rak bila cocok.", g: "teks" }]
       ];
       unduhBlob(buatXlsx([
         { nama: "Obat", kolom: [10, 44, 12, 22, 18, 16, 28], baris: baris, bekuBaris: 1, bekuKolom: 2 },

@@ -148,7 +148,7 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
 function daftarObat(area) {
   var s = { hal: 1, teks: "", kat: "", status: "aktif", urut: "kode", seri: 0, timer: null };
   var daftarKategoriObat = []; // diisi dari server, dipakai di formulir ubah
-  var daftarGolongan = ["tablet", "sirup", "infus", "injeksi", "luar", "narkotika", "psikotropika"]; // pilihan field golongan di PocketBase + yang sudah dipakai di data
+  var daftarGolongan = ["tablet", "sirup", "infus", "injeksi", "luar", "alkes", "reagen", "narkotika", "psikotropika"]; // pilihan field golongan di PocketBase + yang sudah dipakai di data
   var daftarBagian = [];       // nama bagian LPLPO yang sudah ada, urut seperti di laporan
 
   var cari = el("input", { type: "search", class: "cari", id: "cari-obat", placeholder: "Cari nama atau kode obat", autocomplete: "off" });
