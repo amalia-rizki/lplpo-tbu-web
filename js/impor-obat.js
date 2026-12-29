@@ -181,13 +181,14 @@ function bukaImporObat(onSelesai) {
       var saran = imporBangunSaran(semua);
       var baris = [[
         { v: "Kode", g: "header" }, { v: "Nama obat", g: "header" }, { v: "Satuan", g: "header" }, { v: "Kategori", g: "header" },
-        { v: "Golongan / rak", g: "header" }, { v: "Satuan kemasan", g: "header" }, { v: "Saran golongan (tidak diimpor)", g: "header" }
+        { v: "Golongan / rak", g: "header" }, { v: "Satuan kemasan", g: "header" }, { v: "Kelipatan unit", g: "header" }, { v: "Saran golongan (tidak diimpor)", g: "header" }
       ]];
       aktif.forEach(function (o) {
         var kat = (o.expand && o.expand.kategori && o.expand.kategori.nama) || "";
         baris.push([
           { v: o.kode || "", g: "teks" }, { v: o.nama_utama || "", g: "teks" }, { v: o.satuan || "", g: "teks" }, { v: kat, g: "teks" },
           { v: o.golongan || "", g: "teks" }, o.satuan_kemasan ? { v: Number(o.satuan_kemasan), g: "angka" } : { v: "", g: "teks" },
+          o.kelipatan_unit ? { v: Number(o.kelipatan_unit), g: "angka" } : { v: "", g: "teks" },
           { v: o.golongan ? "" : saran(o), g: "teks" }
         ]);
       });
@@ -195,12 +196,13 @@ function bukaImporObat(onSelesai) {
         [{ v: "Petunjuk", g: "judul" }],
         [{ v: "Isi hanya kolom Golongan / rak dan Satuan kemasan di lembar Obat. Kolom lain jangan diubah (kode dipakai untuk mencocokkan).", g: "teks" }],
         [{ v: "Golongan / rak: pilih dari dropdown di sel (daftarnya dibaca dari PocketBase saat Excel diunduh; pilih - untuk mengosongkan).", g: "teks" }],
-        [{ v: "Satuan kemasan: angka, mis. 100 = saran permintaan LPLPO dibulatkan per 100.", g: "teks" }],
+        [{ v: "Satuan kemasan: angka, kemasan IFK untuk LPLPO, mis. 100 = saran permintaan ke IFK dibulatkan ke atas per 100.", g: "teks" }],
+        [{ v: "Kelipatan unit: angka, kelipatan yang boleh diminta unit (mis. 10 = per strip). Kosong = bebas.", g: "teks" }],
         [{ v: "Sel kosong = tidak diubah. Isi tanda - untuk mengosongkan isi yang sudah ada.", g: "teks" }],
         [{ v: "Kolom Saran golongan hanya tebakan (mengikuti obat yang sudah terisi pada kategori dan satuan yang sama, atau dari kata di nama); salin ke kolom Golongan / rak bila cocok.", g: "teks" }]
       ];
       unduhBlob(buatXlsx([
-        { nama: "Obat", kolom: [10, 44, 12, 22, 18, 16, 28], baris: baris, bekuBaris: 1, bekuKolom: 2,
+        { nama: "Obat", kolom: [10, 44, 12, 22, 18, 16, 16, 28], baris: baris, bekuBaris: 1, bekuKolom: 2,
           validasi: [{ rentang: "E2:E" + (baris.length + 50), daftar: pilihan.concat(["-"]) }] },
         { nama: "Petunjuk", kolom: [120], baris: petunjuk }
       ]), "Isi golongan dan satuan kemasan.xlsx");
@@ -232,9 +234,9 @@ function bukaImporObat(onSelesai) {
   function tinjau(baris, obat) {
     var kepala = (baris[0] || []).map(function (x) { return String(x || "").trim().toLowerCase(); });
     function kol(awalan) { for (var i = 0; i < kepala.length; i++) if (kepala[i].indexOf(awalan) === 0) return i; return -1; }
-    var cKode = kol("kode"), cGol = kol("golongan"), cKem = kol("satuan kemasan");
-    if (cKode < 0 || (cGol < 0 && cKem < 0)) {
-      tampilPesan("Judul kolom tidak dikenali. Pakai Excel hasil unduhan dari tombol di atas (kolom Kode, Golongan / rak, Satuan kemasan).", true);
+    var cKode = kol("kode"), cGol = kol("golongan"), cKem = kol("satuan kemasan"), cKel = kol("kelipatan unit");
+    if (cKode < 0 || (cGol < 0 && cKem < 0 && cKel < 0)) {
+      tampilPesan("Judul kolom tidak dikenali. Pakai Excel hasil unduhan dari tombol di atas (kolom Kode, lalu Golongan / rak, Satuan kemasan, dan/atau Kelipatan unit).", true);
       return;
     }
     var peta = {}; obat.forEach(function (o) { if (o.kode) peta[String(o.kode).toUpperCase()] = o; });
@@ -260,12 +262,20 @@ function bukaImporObat(onSelesai) {
           else if (n !== (Number(o.satuan_kemasan) || 0)) { patch.satuan_kemasan = n; ket.push("kemasan: " + (o.satuan_kemasan || "kosong") + " → " + (n || "kosong")); }
         }
       }
+      if (cKel >= 0) {
+        var kl = String(b[cKel] === undefined ? "" : b[cKel]).trim();
+        if (kl !== "") {
+          var m = kl === "-" ? 0 : imporNomor(kl);
+          if (m === null) { salahAngka.push(kode); }
+          else if (m !== (Number(o.kelipatan_unit) || 0)) { patch.kelipatan_unit = m; ket.push("kelipatan unit: " + (o.kelipatan_unit || "kosong") + " → " + (m || "kosong")); }
+        }
+      }
       if (ket.length) perubahan.push({ o: o, patch: patch, ket: ket.join("; ") }); else sama++;
     }
     hasil.textContent = "";
     var ringkas = perubahan.length + " obat akan diubah · " + sama + " tidak berubah";
     if (tidakDikenal.length) ringkas += " · " + tidakDikenal.length + " kode tidak dikenal (dilewati: " + tidakDikenal.slice(0, 5).join(", ") + (tidakDikenal.length > 5 ? ", …" : "") + ")";
-    if (salahAngka.length) ringkas += " · " + salahAngka.length + " satuan kemasan bukan angka (dilewati: " + salahAngka.slice(0, 5).join(", ") + (salahAngka.length > 5 ? ", …" : "") + ")";
+    if (salahAngka.length) ringkas += " · " + salahAngka.length + " isian angka (kemasan/kelipatan) bukan angka (dilewati: " + salahAngka.slice(0, 5).join(", ") + (salahAngka.length > 5 ? ", …" : "") + ")";
     hasil.appendChild(el("p", {}, ringkas + "."));
     if (!perubahan.length) return;
     var contoh = perubahan.slice(0, 15).map(function (p) {
