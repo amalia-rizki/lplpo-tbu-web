@@ -1197,6 +1197,30 @@ function tahapSesuaikan(area, soId) {
       });
     });
 
+    // Unduh Excel per batch (stok sistem + hasil hitung) — untuk mengisi format SO kabupaten
+    var tombolUnduhSO = el("button", { type: "button", class: "btn btn-garis", style: "margin-left:8px" }, "⬇ Unduh Excel per batch");
+    tombolUnduhSO.addEventListener("click", function () {
+      var baris = [[
+        { v: "Kode", g: "header" }, { v: "Nama obat", g: "header" }, { v: "Satuan", g: "header" },
+        { v: "No Batch", g: "header" }, { v: "ED", g: "header" }, { v: "Stok sistem", g: "header" }, { v: "Hasil hitung", g: "header" }
+      ]];
+      var semua = Object.keys(obatMap).map(function (id) { return obatMap[id]; }).sort(urutKode);
+      semua.forEach(function (item) {
+        item.batch.forEach(function (b) {
+          var f = fisikDari(b);
+          var ed = b.expired_date ? String(b.expired_date).slice(0, 10) : "";
+          baris.push([
+            { v: item.obat.kode || "", g: "teks" }, { v: item.obat.nama_utama || "", g: "teks" }, { v: item.obat.satuan || "", g: "teks" },
+            { v: (b.nomor_batch || "").trim(), g: "teks" }, { v: ed, g: "teks" },
+            { v: Number(b._stok_sistem) || 0, g: "angka" },
+            f === null ? { v: "", g: "teks" } : { v: f, g: "angka" }
+          ]);
+        });
+      });
+      unduhBlob(buatXlsx([{ nama: "Batch", kolom: [10, 44, 12, 20, 12, 14, 14], baris: baris, bekuBaris: 1 }]), "SO per batch.xlsx");
+    });
+    areaRecalcSemua.appendChild(tombolUnduhSO);
+
     // Banner: obat yang transaksinya diubah dari Kartu stok (termasuk yang dihapus)
     var wadahPeriksa = el("div", {});
     area.appendChild(wadahPeriksa);

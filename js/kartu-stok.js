@@ -10,7 +10,7 @@
 // Alamat lama #/kartu-stok dialihkan ke sini oleh halamanAktif().
 function tabStok(aktif) {
   var nav = el("nav", { class: "tab", "aria-label": "Stok" });
-  [["obat", "Per obat"], ["batch", "Batch"]].forEach(function (t) {
+  [["obat", "Per obat"], ["batch", "Batch"], ["gabungan", "Gabungan"]].forEach(function (t) {
     var a = el("a", { href: "#/stok/" + t[0] }, t[1]);
     if (t[0] === aktif) a.setAttribute("aria-current", "page");
     nav.appendChild(a);
@@ -20,7 +20,7 @@ function tabStok(aktif) {
 
 function renderStok(sub) {
   var bagian = (sub || "").split("/");
-  var tab = bagian[0] === "batch" ? "batch" : "obat";
+  var tab = bagian[0] === "batch" ? "batch" : (bagian[0] === "gabungan" ? "gabungan" : "obat");
   var obatId = (bagian[0] === "obat" && bagian[1]) ? bagian[1].split("?")[0] : "";
   isi.textContent = "";
   isi.appendChild(judul("Stok", "Stok per obat dan per batch, serta kartu stok."));
@@ -30,6 +30,7 @@ function renderStok(sub) {
   isi.appendChild(area);
   if (obatId) renderKartuObat(area, obatId);
   else if (tab === "batch") renderStokBatch(area);
+  else if (tab === "gabungan") renderStokGabungan(area);
   else renderStokPerObat(area);
 }
 

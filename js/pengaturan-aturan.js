@@ -23,6 +23,12 @@ var DAFTAR_ATURAN = [
     { kunci: "hari_kerja", label: "Hari kerja", jenis: "hari", bawaan: "1,2,3,4,5", ket: "Dipakai untuk menghitung hari kerja terakhir bulan." },
     { kunci: "so_banner_hari", label: "Info SO tampil setelah tanggal", jenis: "angka", bawaan: "20", maks: 31, ket: "Info SO muncul di halaman unit setelah tanggal ini, atau selama SO berlangsung." }
   ] },
+  { grup: "Stok sub-unit", item: [
+    { kunci: "so_unit_bulan_wajib", label: "Bulan wajib (angka bulan dipisah koma)", jenis: "teks", bawaan: "6,12", ket: "Contoh 6,12 = wajib tiap semester. Hanya untuk unit yang dicentang \"Wajib stok sub-unit\"." },
+    { kunci: "so_unit_riwayat_bulan", label: "Daftar awal dari pengeluaran (bulan)", jenis: "angka", bawaan: "12", maks: 36, ket: "Obat yang pernah diberikan ke unit dalam sekian bulan terakhir muncul otomatis." },
+    { kunci: "so_unit_mundur_bulan", label: "Boleh mengisi bulan lalu (berapa bulan)", jenis: "angka", bawaan: "1", maks: 6, ket: "Selain bulan berjalan." },
+    { kunci: "so_unit_batas_item", label: "Maksimal obat per kali kirim", jenis: "angka", bawaan: "300", maks: 1000, ket: "Pagar pengaman." }
+  ] },
   { grup: "Tampilan di halaman unit", item: [
     { kunci: "cari_min_karakter", label: "Daftar obat tampil setelah mengetik", jenis: "angka", bawaan: "2", maks: 5, ket: "Jumlah huruf minimal sebelum daftar obat muncul." },
     { kunci: "saran_variasi_maks", label: "Saran variasi maksimal", jenis: "angka", bawaan: "6", maks: 20, ket: "Untuk item yang stoknya kosong." },

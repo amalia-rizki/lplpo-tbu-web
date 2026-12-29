@@ -842,6 +842,8 @@ function daftarUnit(area) {
               { kunci: "nama", label: "Nama unit", jenis: "teks", wajib: true },
               { kunci: "kategori_unit", label: "Kategori unit", jenis: "pilih",
                 opsi: [["reguler", "Reguler"], ["non_reguler", "Non-reguler"], ["luar", "Luar"]] },
+              { kunci: "so_wajib", label: "Wajib stok sub-unit", jenis: "centang",
+                bantuan: "Unit ini menghitung stok sendiri dan mengirimnya lewat halaman stok (tautan sama dengan permintaan). Bulan wajib diatur di Pengaturan → Aturan. Field so_wajib (bool) harus ada di koleksi unit." },
               { kunci: "urutan_register", label: "Urutan di Register", jenis: "angka",
                 bantuan: "Urutan kolom unit di LPLPO → Register (1 paling kiri). Kosong = menurut nama, setelah yang berurutan. Field urutan_register (number) harus ada di koleksi unit." }
             ], muat);
