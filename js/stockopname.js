@@ -278,8 +278,14 @@ function bangunBatchTanpa(cutoff, obatList, soItems) {
 }
 
 var soPesanTerakhir = "";
+var soRakAktif = {}; // soId → nilai golongan yang sedang difokuskan ("" = semua rak), bertahan selama sesi
 var soBukaManual = {}; // "<soId>:<obatId>" → true bila panel obat stok nol dibuka manual (bertahan selama sesi)
 
+function labelRak(k) {
+  if (!k) return "Tanpa golongan";
+  var t = String(k).replace(/_/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
 // Teks gabungan untuk pencarian obat: nama_utama + nama_lplpo + alias + kode (huruf kecil)
 function teksCariObat(o) {
   return [o.nama_utama, o.nama_lplpo, (o.nama_alias || "").replace(/\|/g, " "), o.kode].join(" ").toLowerCase();
@@ -410,20 +416,63 @@ function tahapHitung(area, soId, lblStatus) {
     });
     area.appendChild(barFilter);
 
+    // Bilah "Rak": fokus ke satu golongan/rak saja (hanya tampilan). Isinya diambil dari data golongan obat.
+    var rakAktif = soRakAktif[soId] === undefined ? "*" : soRakAktif[soId]; // "*" = semua rak, "" = obat tanpa golongan
+    var rakNama = {};
+    daftarObatUrut.forEach(function (g) { rakNama[g.obat.golongan || ""] = true; });
+    var rakDaftar = Object.keys(rakNama).filter(function (k) { return k !== ""; }).sort(function (a, b) {
+      return labelRak(a).localeCompare(labelRak(b));
+    });
+    if (rakNama[""]) rakDaftar.push("");
+    if (rakAktif !== "*" && rakDaftar.indexOf(rakAktif) === -1) rakAktif = "*";
+    var tombolRak = {};
+    if (rakDaftar.length > 1) {
+      var barRak = el("div", { class: "ks-filter-bar so-bar-rak" });
+      barRak.appendChild(el("span", { class: "pudar so-rak-label" }, "Rak:"));
+      [["*", "Semua rak"]].concat(rakDaftar.map(function (k) { return [k, labelRak(k)]; })).forEach(function (f) {
+        var t = el("button", { type: "button", class: "ks-filter-btn" + (f[0] === rakAktif ? " ks-filter-aktif" : "") }, f[1]);
+        t.addEventListener("click", function () {
+          rakAktif = f[0]; soRakAktif[soId] = rakAktif;
+          Object.keys(tombolRak).forEach(function (k) {
+            tombolRak[k].className = "ks-filter-btn" + (k === "#" + rakAktif ? " ks-filter-aktif" : "");
+          });
+          perbaruiInfo(); terapkanFilter();
+          window.scrollTo(0, 0);
+        });
+        tombolRak["#" + f[0]] = t;
+        barRak.appendChild(t);
+      });
+      area.appendChild(barRak);
+    }
+
     function perbaruiInfo() {
       var ids = Object.keys(inputMap).filter(function (k) {
-        return (tampilNonaktif || inputMap[k].aktif) && !inputMap[k].ref.ciut; // panel diciutkan tidak dihitung
+        return (tampilNonaktif || inputMap[k].aktif) && !inputMap[k].ref.ciut && (rakAktif === "*" || inputMap[k].rak === rakAktif); // panel diciutkan tidak dihitung
       }), diisi = 0, tanda = 0;
       ids.forEach(function (k) {
         if (inputMap[k].inp.value !== "") diisi++;
       });
-      tanda = panelList.filter(function (p) { return p.ref.tanda && (tampilNonaktif || p.aktif); }).length;
+      tanda = panelList.filter(function (p) { return p.ref.tanda && (tampilNonaktif || p.aktif) && (rakAktif === "*" || p.rak === rakAktif); }).length;
       var belum = ids.length - diisi;
-      var jmlCiut = panelList.filter(function (p) { return p.ref.ciut && (tampilNonaktif || p.aktif); }).length;
+      var jmlCiut = panelList.filter(function (p) { return p.ref.ciut && (tampilNonaktif || p.aktif) && (rakAktif === "*" || p.rak === rakAktif); }).length;
       infoIsi.textContent = diisi + " dari " + ids.length + " batch sudah diisi · " + belum + " belum dihitung · " + tanda + " obat ditandai" +
         (jmlCiut ? " · " + jmlCiut + " obat stok nol diciutkan." : ".");
       tombolFilter.belum.textContent = "Belum dihitung (" + belum + ")";
       tombolFilter.tanda.textContent = "Ditandai (" + tanda + " obat)";
+      // Progres per rak: batch terisi / total (obat aktif, tidak diciutkan)
+      var per = {};
+      Object.keys(inputMap).forEach(function (k) {
+        var m = inputMap[k];
+        if (!(tampilNonaktif || m.aktif) || m.ref.ciut) return;
+        var r = per[m.rak] || (per[m.rak] = { d: 0, t: 0 });
+        r.t++; if (m.inp.value !== "") r.d++;
+      });
+      Object.keys(tombolRak).forEach(function (k) {
+        var kode = k.slice(1);
+        if (kode === "*") { tombolRak[k].textContent = "Semua rak"; return; }
+        var r = per[kode] || { d: 0, t: 0 };
+        tombolRak[k].textContent = labelRak(kode) + " (" + r.d + "/" + r.t + ")";
+      });
     }
     function terapkanFilter() {
       panelList.forEach(function (p) {
@@ -439,7 +488,8 @@ function tahapHitung(area, soId, lblStatus) {
         if (kataCari && cocokCari && cocokAktif && p.ref.ciut) p.atur(false);
         var sembunyiFilter = filterAktif === "tanda" ? !p.ref.tanda
           : (filterAktif !== "semua" && (tampil === 0 || p.ref.ciut));
-        p.panel.hidden = !cocokAktif || !cocokCari || sembunyiFilter;
+        var cocokRak = rakAktif === "*" || p.rak === rakAktif;
+        p.panel.hidden = !cocokAktif || !cocokCari || sembunyiFilter || !cocokRak;
       });
     }
 
@@ -534,7 +584,7 @@ function tahapHitung(area, soId, lblStatus) {
       if (!batchList.length) {
         // Obat tanpa batch — tampilkan baris kosong sebagai petunjuk
         isiGrup.appendChild(el("p", { class: "so-no-batch pudar" }, "Belum ada batch. Gunakan + Batch untuk menambah."));
-        panelList.push({ panel: panel, baris: [], aktif: obat.aktif !== false, teks: teksCariObat(obat), ref: ref, atur: aturCiut });
+        panelList.push({ panel: panel, baris: [], aktif: obat.aktif !== false, teks: teksCariObat(obat), ref: ref, atur: aturCiut, rak: obat.golongan || "" });
         area.appendChild(panel);
         return;
       }
@@ -568,7 +618,7 @@ function tahapHitung(area, soId, lblStatus) {
         });
 
         var state = { itemId: siItem ? siItem.id : null, saving: false };
-        inputMap[b.id] = { inp: inp, state: state, aktif: obat.aktif !== false, ref: ref };
+        inputMap[b.id] = { inp: inp, state: state, aktif: obat.aktif !== false, ref: ref, rak: obat.golongan || "" };
         totalBatch++;
 
         var tr = null;
@@ -598,9 +648,10 @@ function tahapHitung(area, soId, lblStatus) {
             e.preventDefault();
             var kunci = Object.keys(inputMap);
             var posisi = kunci.indexOf(b.id);
-            if (posisi < kunci.length - 1) {
-              inputMap[kunci[posisi + 1]].inp.focus();
-              inputMap[kunci[posisi + 1]].inp.select();
+            // lompat ke isian berikutnya yang terlihat (lewati panel tersembunyi oleh filter/rak/ciut)
+            for (var j = posisi + 1; j < kunci.length; j++) {
+              var calon = inputMap[kunci[j]].inp;
+              if (calon.offsetParent !== null) { calon.focus(); calon.select(); break; }
             }
             simpan();
           }
@@ -677,7 +728,7 @@ function tahapHitung(area, soId, lblStatus) {
       isiGrup.appendChild(el("div", { class: "tabel-gulir" }, [
         el("table", { class: "so-tabel-batch" }, [kepala, badan])
       ]));
-      panelList.push({ panel: panel, baris: barisPanel, aktif: obat.aktif !== false, teks: teksCariObat(obat), ref: ref, atur: aturCiut });
+      panelList.push({ panel: panel, baris: barisPanel, aktif: obat.aktif !== false, teks: teksCariObat(obat), ref: ref, atur: aturCiut, rak: obat.golongan || "" });
       area.appendChild(panel);
     });
 

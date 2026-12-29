@@ -69,7 +69,7 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
         ada.map(function (o) { var op = el("option", { value: o }, o); if (o === sekarang) op.selected = true; return op; }),
         [el("option", { value: "__baru__" }, "Tulis baru...")]
       ));
-      var tulis = el("input", { type: "text", class: "mob-inp", autocomplete: "off", hidden: true, placeholder: "Nama baru, mis. PROGRAM GIZI", "aria-label": k.label + " (baru)" });
+      var tulis = el("input", { type: "text", class: "mob-inp", autocomplete: "off", hidden: true, placeholder: k.contohBaru || "Nama baru, mis. PROGRAM GIZI", "aria-label": k.label + " (baru)" });
       inp.addEventListener("change", function () { tulis.hidden = inp.value !== "__baru__"; if (!tulis.hidden) tulis.focus(); });
       kontrol[k.kunci + "__baru"] = tulis;
     } else if (k.jenis === "centang") {
@@ -105,7 +105,8 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
       var el1 = kontrol[k.kunci];
       var v = k.jenis === "centang" ? el1.checked : el1.value.trim();
       if (k.jenis === "pilih_baru" && v === "__baru__") {
-        v = kontrol[k.kunci + "__baru"].value.trim().toUpperCase();
+        v = kontrol[k.kunci + "__baru"].value.trim();
+        v = k.huruf === "kecil" ? v.toLowerCase() : v.toUpperCase();
         if (!v) { pesan.textContent = "Tulis nama " + k.label.toLowerCase() + " yang baru."; pesan.hidden = false; kontrol[k.kunci + "__baru"].focus(); return; }
       }
       if (k.jenis === "angka") {
@@ -147,6 +148,7 @@ function bukaModalUbahMaster(judulModal, koleksi, rec, kolom, onSimpan) {
 function daftarObat(area) {
   var s = { hal: 1, teks: "", kat: "", status: "aktif", urut: "kode", seri: 0, timer: null };
   var daftarKategoriObat = []; // diisi dari server, dipakai di formulir ubah
+  var daftarGolongan = ["tablet", "sirup", "infus", "injeksi", "luar", "narkotika", "psikotropika"]; // pilihan field golongan di PocketBase + yang sudah dipakai di data
   var daftarBagian = [];       // nama bagian LPLPO yang sudah ada, urut seperti di laporan
 
   var cari = el("input", { type: "search", class: "cari", id: "cari-obat", placeholder: "Cari nama atau kode obat", autocomplete: "off" });
@@ -174,6 +176,9 @@ function daftarObat(area) {
   var btnTambah = el("button", { type: "button", class: "btn btn-utama" }, "+ Tambah obat");
   var pesanTambah = el("p", { class: "pesan", hidden: true, "aria-live": "polite" });
   alat.appendChild(btnTambah);
+  var btnImpor = el("button", { type: "button", class: "btn btn-garis" }, "Isi massal (Excel)");
+  btnImpor.addEventListener("click", function () { bukaImporObat(function () { muat(); }); });
+  alat.appendChild(btnImpor);
   btnTambah.addEventListener("click", function () {
     btnTambah.disabled = true;
     fetchSemua("daftar_obat", { sort: "kode", expand: "kategori" }).then(function (semua) {
@@ -214,6 +219,16 @@ function daftarObat(area) {
     }, function () {});
   }
   muatBagian();
+
+  function muatGolongan() {
+    return fetchSemua("daftar_obat", { filter: 'golongan != ""' }).then(function (semua) {
+      semua.forEach(function (o) {
+        var g = String(o.golongan || "").trim();
+        if (g && daftarGolongan.indexOf(g) < 0) daftarGolongan.push(g);
+      });
+    }, function () {});
+  }
+  muatGolongan();
 
   function saring() {
     var f = [];
@@ -276,6 +291,8 @@ function daftarObat(area) {
       { kunci: "kategori", label: "Kategori", jenis: "pilih", wajib: true,
         opsi: daftarKategoriObat.map(function (k) { return [k.id, (k.kode ? k.kode + " - " : "") + k.nama]; }),
         bantuan: "Kode obat tidak ikut berubah bila kategori diganti." },
+      { kunci: "golongan", label: "Golongan / rak", jenis: "pilih_baru", huruf: "kecil", opsi: daftarGolongan, contohBaru: "Nama baru, mis. sirup",
+        bantuan: "Dipakai untuk mengelompokkan tampilan Stockopname per rak. Kosong = Tanpa golongan. Pilihan baru harus ditambahkan dulu di PocketBase (field golongan → Values) bila field-nya berjenis select." },
       { kunci: "satuan_kemasan", label: "Satuan kemasan (LPLPO)", jenis: "angka",
         bantuan: "Isi per berapa saran permintaan dibulatkan ke atas (mis. 100 = per box 100). Kosong = dibulatkan ke bilangan bulat." },
       { kunci: "rerata_manual", label: "Rerata/Bulan manual (LPLPO)", jenis: "angka",
