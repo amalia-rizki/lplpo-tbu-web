@@ -3,7 +3,7 @@
 //
 // buatXlsx(lembar) → Blob. lembar = [{
 //   nama: "LPLPO", kolom: [lebar, ...], baris: [[sel, ...], ...],
-//   gabung: ["A1:F1"], bekuBaris: 0, bekuKolom: 0, cetakUlang: [barisAwal, barisAkhir] (1-based, baris judul tiap halaman)
+//   gabung: ["A1:F1"], validasi: [{ rentang: "E2:E700", daftar: ["a", "b"] }] (dropdown), bekuBaris: 0, bekuKolom: 0, cetakUlang: [barisAwal, barisAkhir] (1-based, baris judul tiap halaman)
 // }]
 // sel = null | angka | teks | { v: nilai, g: "gaya" }. Gaya: judul, tebal, header, bagian, teks, tengah, angka, angka1, bungkus.
 
@@ -119,6 +119,12 @@ function xlsxLembar(l) {
   x += "</sheetData>";
   if (l.gabung && l.gabung.length) {
     x += '<mergeCells count="' + l.gabung.length + '">' + l.gabung.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join("") + "</mergeCells>";
+  }
+  if (l.validasi && l.validasi.length) { // dropdown: [{ rentang: "E2:E700", daftar: ["a","b"] }]
+    x += '<dataValidations count="' + l.validasi.length + '">' + l.validasi.map(function (v) {
+      return '<dataValidation type="list" errorStyle="warning" allowBlank="1" showErrorMessage="1" errorTitle="Nilai tidak ada di daftar" error="Pilih dari daftar, atau lanjutkan bila memang disengaja." sqref="' + v.rentang + '"><formula1>' +
+        xlsxEsc('"' + v.daftar.join(",") + '"') + "</formula1></dataValidation>";
+    }).join("") + "</dataValidations>";
   }
   x += '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>';
   x += '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>';
