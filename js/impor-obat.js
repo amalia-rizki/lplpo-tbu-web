@@ -157,9 +157,25 @@ function bukaImporObat(onSelesai) {
     if (cache) return Promise.resolve(cache);
     return fetchSemua("daftar_obat", { sort: "kode", expand: "kategori" }).then(function (semua) { cache = semua; return semua; });
   }
+  // Pilihan field golongan dibaca dari skema PocketBase (admin); bila gagal, pakai pilihan bawaan + yang terpakai
+  function muatPilihanGolongan(semua) {
+    var cadangan = ["tablet", "sirup", "infus", "injeksi", "luar", "alkes", "reagen", "narkotika", "psikotropika"];
+    semua.forEach(function (o) { if (o.golongan && cadangan.indexOf(o.golongan) < 0) cadangan.push(o.golongan); });
+    var sesi = LPLPO.sesi() || {};
+    return fetch(window.LPLPO_CONFIG.API + "/api/collections/daftar_obat", { headers: { Authorization: sesi.token || "" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (c) {
+        var f = c && c.schema && c.schema.filter(function (x) { return x.name === "golongan"; })[0];
+        var v = f && f.options && f.options.values;
+        return v && v.length ? v : cadangan;
+      }, function () { return cadangan; });
+  }
   tUnduh.addEventListener("click", function () {
     tUnduh.disabled = true; tampilPesan("Menyiapkan...", false);
     muatObat().then(function (semua) {
+      return muatPilihanGolongan(semua).then(function (pil) { return [semua, pil]; });
+    }).then(function (hh) {
+      var semua = hh[0], pilihan = hh[1];
       tUnduh.disabled = false; tampilPesan("", false);
       var aktif = semua.filter(function (o) { return o.aktif !== false; });
       var saran = imporBangunSaran(semua);
@@ -178,13 +194,14 @@ function bukaImporObat(onSelesai) {
       var petunjuk = [
         [{ v: "Petunjuk", g: "judul" }],
         [{ v: "Isi hanya kolom Golongan / rak dan Satuan kemasan di lembar Obat. Kolom lain jangan diubah (kode dipakai untuk mencocokkan).", g: "teks" }],
-        [{ v: "Golongan / rak: huruf kecil, mis. tablet, sirup, infus, injeksi, luar, alkes, reagen, narkotika, psikotropika. Nilainya harus sudah ada di PocketBase bila field golongan berjenis select.", g: "teks" }],
+        [{ v: "Golongan / rak: pilih dari dropdown di sel (daftarnya dibaca dari PocketBase saat Excel diunduh; pilih - untuk mengosongkan).", g: "teks" }],
         [{ v: "Satuan kemasan: angka, mis. 100 = saran permintaan LPLPO dibulatkan per 100.", g: "teks" }],
         [{ v: "Sel kosong = tidak diubah. Isi tanda - untuk mengosongkan isi yang sudah ada.", g: "teks" }],
         [{ v: "Kolom Saran golongan hanya tebakan (mengikuti obat yang sudah terisi pada kategori dan satuan yang sama, atau dari kata di nama); salin ke kolom Golongan / rak bila cocok.", g: "teks" }]
       ];
       unduhBlob(buatXlsx([
-        { nama: "Obat", kolom: [10, 44, 12, 22, 18, 16, 28], baris: baris, bekuBaris: 1, bekuKolom: 2 },
+        { nama: "Obat", kolom: [10, 44, 12, 22, 18, 16, 28], baris: baris, bekuBaris: 1, bekuKolom: 2,
+          validasi: [{ rentang: "E2:E" + (baris.length + 50), daftar: pilihan.concat(["-"]) }] },
         { nama: "Petunjuk", kolom: [120], baris: petunjuk }
       ]), "Isi golongan dan satuan kemasan.xlsx");
     }, function (err) {
