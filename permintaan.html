@@ -958,6 +958,33 @@
     });
   }
 
+  // ---------- Stok sub-unit: tautan ke stok.html (hanya muncul untuk unit yang memakainya) ----------
+  var stokUnit = null;      // null = belum dicek, false = unit tidak memakai, objek = jawaban /api/unit/so
+  function renderBannerStok() {
+    var w = document.getElementById("banner-stok");
+    if (!w) return;
+    if (stokUnit === null) {
+      minta("GET", "/api/unit/so?t=" + encodeURIComponent(token)).then(function (d) { stokUnit = d; renderBannerStok(); },
+        function () { stokUnit = false; });
+      return;
+    }
+    kosongkan(w);
+    if (!stokUnit) return;
+    var st = stokUnit.wajib.status, periode = stokUnit.wajib.periode;
+    var nama = { "01": "Januari", "02": "Februari", "03": "Maret", "04": "April", "05": "Mei", "06": "Juni", "07": "Juli", "08": "Agustus", "09": "September", "10": "Oktober", "11": "November", "12": "Desember" }[periode.slice(5, 7)] + " " + periode.slice(0, 4);
+    var tautan = el("a", { href: "stok.html?t=" + encodeURIComponent(token), style: "color:inherit; font-weight:800; text-decoration:underline" }, "Isi stok unit");
+    if (st === "isi_sekarang" || st === "terlambat") {
+      w.appendChild(el("div", { class: "banner", role: "note" }, [
+        el("b", {}, st === "terlambat" ? "Terlambat: " : "Perlu diisi: "),
+        "stok unit periode " + nama + " belum dikirim. ", tautan
+      ]));
+    } else {
+      w.appendChild(el("div", { class: "banner info", role: "note" }, [
+        st === "sudah" ? "Stok unit periode " + nama + " sudah dikirim. " : "", tautan, st === "sudah" ? " untuk melihat atau mengubah." : "."
+      ]));
+    }
+  }
+
   // ---------- Halaman utama ----------
   function susun() {
     kosongkan(halaman);
@@ -969,6 +996,8 @@
     halaman.appendChild(kepala);
     if (notif) { halaman.appendChild(el("div", { class: "banner info", role: "status" }, notif)); notif = ""; }
     halaman.appendChild(el("div", { id: "banner-so" }));
+    halaman.appendChild(el("div", { id: "banner-stok" }));
+    renderBannerStok();
 
     // 1. Tambah obat (cari -> ketuk -> isi jumlah -> Tambah)
     var cariInp = el("input", { type: "search", id: "cari", placeholder: "Cari nama obat...", autocomplete: "off", "aria-label": "Cari nama obat", name: "cari" });

@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F3F7F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1A16" media="(prefers-color-scheme: dark)">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Stok di unit | LPLPO TBU</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&family=Public+Sans:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="tema.css">
+<style>
+  /* Halaman stok sub-unit (HP): berdiri sendiri, tanpa menu admin. Dibuka dengan tautan token yang sama dengan permintaan. */
+  body { padding-bottom: 110px; }
+  .halaman { max-width: 640px; margin: 0 auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 20px; }
+  .kepala { display: flex; flex-direction: column; gap: 2px; }
+  .kepala .merek-kecil { font-size: 14px; color: var(--tinta-pudar); font-weight: 600; }
+  .kepala h1 { font-size: 26px; }
+  .kepala .unit { font-size: 18px; font-weight: 600; color: var(--hijau-teks); }
+  .panel h2 { margin-bottom: 4px; }
+  .panel .ket { margin: 0 0 14px; color: var(--tinta-pudar); font-size: 15px; }
+  .f, .f input, .f select, .f button { font-family: var(--font-form); }
+  .banner { border-radius: var(--radius-kartu); padding: 14px 16px; background: var(--segera-latar); color: var(--segera-teks); font-weight: 600; font-size: 15px; }
+  .banner.info { background: var(--hijau-muda); color: var(--tinta); font-weight: 400; }
+  .banner b { font-weight: 800; }
+  .status-muat { text-align: center; padding: 48px 16px; color: var(--tinta-pudar); }
+  .kotak { border: 1px solid var(--bahaya); border-radius: var(--radius-kartu); padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .kotak p { margin: 0; color: var(--bahaya); font-weight: 600; }
+  .kosong-teks { color: var(--tinta-pudar); margin: 0; }
+  .catatan-kecil { color: var(--tinta-pudar); font-size: 13px; margin: 8px 0 0; }
+
+  .baris-atas { display: flex; flex-direction: column; gap: 10px; }
+  .daftar { display: flex; flex-direction: column; border: 1px solid var(--garis); border-radius: var(--radius-kartu); overflow: hidden; }
+  .baris { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--garis); background: var(--kartu); }
+  .baris:last-child { border-bottom: 0; }
+  .baris.salah { background: var(--segera-latar); }
+  .baris .nama { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; min-width: 0; }
+  .baris .sub { font-size: 13px; color: var(--tinta-pudar); font-weight: 400; }
+  .baris .isi { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .baris input { width: 104px; height: 48px; font-size: 20px; font-weight: 600; text-align: right; padding: 0 12px; border: 1.5px solid var(--garis-isian); border-radius: var(--radius); background: var(--kartu); color: var(--tinta); }
+  .baris .satuan { color: var(--tinta-pudar); font-weight: 600; font-size: 14px; min-width: 38px; }
+  .hasil-cari { display: flex; flex-direction: column; border: 1px solid var(--garis); border-radius: var(--radius-kartu); overflow: hidden; margin-top: 10px; }
+  .hasil-cari .baris .btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
+  .ringkas { font-weight: 600; margin: 0 0 12px; }
+
+  .bilah { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--kartu); border-top: 1px solid var(--garis); padding: 10px 16px 16px; }
+  .bilah-dalam { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+  .bilah .btn { width: 100%; min-height: 52px; font-size: 17px; }
+  .bilah .btn:disabled { opacity: .55; cursor: default; }
+  .bilah .pesan { text-align: center; margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="halaman" id="halaman" aria-live="polite">
+  <div class="status-muat" id="muat">Memuat...</div>
+</div>
+<div class="bilah" id="bilah" hidden>
+  <div class="bilah-dalam f">
+    <p id="pesan" class="pesan" role="alert" hidden></p>
+    <button type="button" class="btn btn-utama" id="tombol-simpan">Simpan stok</button>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  "use strict";
+  var cfg = window.LPLPO_CONFIG;
+  var halaman = document.getElementById("halaman");
+  var bilah = document.getElementById("bilah");
+  var tombolSimpan = document.getElementById("tombol-simpan");
+  var pesan = document.getElementById("pesan");
+  var token = "";
+  try { token = (new URLSearchParams(location.search).get("t") || "").trim(); } catch (e) {}
+
+  var data = null;     // jawaban /api/unit/so
+  var info = null;     // jawaban /api/unit/info (hanya untuk mencari obat tambahan; boleh gagal)
+  var baris = [];      // [{obat, nama, satuan, saran, awal: number|null, nilai: string, inp}]
+  var sedangSimpan = false;
+  var BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+  function el(tag, atribut, anak) {
+    var e = document.createElement(tag);
+    for (var k in atribut || {}) {
+      if (k === "class") e.className = atribut[k]; else e.setAttribute(k, atribut[k]);
+    }
+    [].concat(anak === undefined || anak === null ? [] : anak).forEach(function (a) {
+      e.appendChild(typeof a === "string" ? document.createTextNode(a) : a);
+    });
+    return e;
+  }
+  function kosongkan(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function namaPeriode(p) {
+    var s = String(p || "").split("-");
+    return s.length === 2 ? BULAN[Number(s[1]) - 1] + " " + s[0] : p;
+  }
+  function tglLokal(s) {
+    var d = new Date(String(s || "").replace(" ", "T"));
+    if (isNaN(d.getTime())) return "";
+    return d.getDate() + " " + BULAN[d.getMonth()] + " " + d.getFullYear();
+  }
+  function bacaAngka(t) {
+    t = String(t || "").trim();
+    return /^\d+$/.test(t) ? Number(t) : NaN;
+  }
+  function minta(metode, jalur, badan) {
+    var kontrol = new AbortController();
+    var timer = setTimeout(function () { kontrol.abort(); }, cfg.BATAS_WAKTU || 30000);
+    var opsi = { method: metode, signal: kontrol.signal };
+    if (badan) {
+      opsi.headers = { "Content-Type": "text/plain;charset=UTF-8" };
+      opsi.body = JSON.stringify(badan);
+    }
+    return fetch(cfg.API + jalur, opsi).then(function (res) {
+      clearTimeout(timer);
+      return res.text().then(function (teks) {
+        var d = null;
+        try { d = teks ? JSON.parse(teks) : null; } catch (e) {}
+        if (!res.ok) { var err = new Error((d && d.message) || "Gagal"); err.status = res.status; err.data = d || {}; throw err; }
+        return d;
+      });
+    }, function () {
+      clearTimeout(timer);
+      var err = new Error("Tidak tersambung"); err.status = 0; err.data = {}; throw err;
+    });
+  }
+
+  function adaPerubahan() {
+    return baris.some(function (b) { return nilaiBerubah(b); });
+  }
+  function nilaiBerubah(b) {
+    var sekarang = String(b.nilai).trim();
+    var lama = b.awal === null ? "" : String(b.awal);
+    return sekarang !== lama;
+  }
+  function tampilPesan(teks, galat) {
+    pesan.textContent = teks || "";
+    pesan.className = "pesan" + (galat ? " galat" : "");
+    pesan.hidden = !teks;
+  }
+
+  // ---------- Muat ----------
+  function muat(periode) {
+    kosongkan(halaman);
+    bilah.hidden = true;
+    var kotak = el("div", { class: "status-muat" }, "Memuat...");
+    halaman.appendChild(kotak);
+    var timer = setTimeout(function () { kotak.textContent = "Server sedang bangun. Tunggu sebentar, biasanya beberapa detik."; }, 4000);
+    var jalur = "/api/unit/so?t=" + encodeURIComponent(token) + (periode ? "&periode=" + encodeURIComponent(periode) : "");
+    minta("GET", jalur).then(function (d) {
+      clearTimeout(timer);
+      data = d;
+      baris = d.item.map(function (it) {
+        return { obat: it.obat, nama: it.nama, satuan: it.satuan, saran: !!it.saran, awal: it.jumlah === null ? null : it.jumlah, nilai: it.jumlah === null ? "" : String(it.jumlah) };
+      });
+      susun();
+      if (!info) {
+        minta("GET", "/api/unit/info?t=" + encodeURIComponent(token)).then(function (i) { info = i; }, function () {});
+      }
+    }, function (err) {
+      clearTimeout(timer);
+      galatMuat(err);
+    });
+  }
+  function galatMuat(err) {
+    kosongkan(halaman);
+    bilah.hidden = true;
+    var kotak = el("div", { class: "kotak f", role: "alert" });
+    if (err.status === 404) kotak.appendChild(el("p", {}, "Tautan ini tidak valid atau sudah tidak aktif. Minta tautan yang benar ke apotek Puskesmas."));
+    else if (err.status === 403) kotak.appendChild(el("p", {}, "Unit ini belum memakai pencatatan stok. Hubungi apotek Puskesmas."));
+    else {
+      kotak.appendChild(el("p", {}, err.status === 0 ? "Tidak bisa terhubung ke server. Periksa internet, lalu coba lagi." : "Server sedang bermasalah. Coba lagi sebentar."));
+      var t = el("button", { type: "button", class: "btn btn-garis" }, "Coba lagi");
+      t.addEventListener("click", function () { muat(data && data.periode); });
+      kotak.appendChild(t);
+    }
+    halaman.appendChild(kotak);
+  }
+
+  // ---------- Tampilan ----------
+  function susun() {
+    kosongkan(halaman);
+    halaman.appendChild(el("header", { class: "kepala" }, [
+      el("span", { class: "merek-kecil" }, "LPLPO TBU \u2022 Puskesmas Tambang Ulang"),
+      el("h1", {}, "Stok di unit"),
+      el("span", { class: "unit" }, data.unit.nama)
+    ]));
+    var w = data.wajib;
+    if (w.status === "isi_sekarang") {
+      halaman.appendChild(el("div", { class: "banner", role: "note" }, [el("b", {}, "Perlu diisi: "), "stok periode " + namaPeriode(w.periode) + " belum dikirim."]));
+    } else if (w.status === "terlambat") {
+      halaman.appendChild(el("div", { class: "banner", role: "note" }, [el("b", {}, "Terlambat: "), "stok periode " + namaPeriode(w.periode) + " belum dikirim. Pilih periode tersebut di bawah lalu isi."]));
+    } else if (w.status === "sudah") {
+      halaman.appendChild(el("div", { class: "banner info", role: "status" }, "Stok periode " + namaPeriode(w.periode) + " sudah dikirim. Terima kasih."));
+    }
+
+    var selP = el("select", { id: "periode", name: "periode", "aria-label": "Periode" });
+    data.periode_pilihan.forEach(function (p) { selP.appendChild(el("option", { value: p }, namaPeriode(p) + (p === w.periode ? " (wajib)" : ""))); });
+    selP.value = data.periode;
+    selP.addEventListener("change", function () {
+      if (adaPerubahan() && !window.confirm("Ada isian yang belum disimpan. Pindah periode dan buang isian itu?")) { selP.value = data.periode; return; }
+      muat(selP.value);
+    });
+    halaman.appendChild(el("section", { class: "panel f field" }, [
+      el("label", { "for": "periode" }, "Periode stok"),
+      selP,
+      data.diperbarui ? el("p", { class: "catatan-kecil" }, "Terakhir diperbarui " + tglLokal(data.diperbarui) + ".") : el("span")
+    ]));
+
+    // Daftar yang dihitung
+    halaman.appendChild(el("section", { class: "panel f", "aria-labelledby": "j-daftar" }, [
+      el("h2", { id: "j-daftar" }, "Jumlah stok per obat"),
+      el("p", { class: "ket" }, "Hitung stok yang ada di unit sekarang, isi jumlahnya. Lewati obat yang tidak ada atau belum dihitung (biarkan kosong). Isi 0 bila memang habis."),
+      el("p", { class: "ringkas", id: "ringkas" }),
+      el("div", { class: "daftar", id: "daftar" })
+    ]));
+
+    // Tambah obat lain
+    var cari = el("input", { type: "search", id: "cari", placeholder: "Cari nama obat...", autocomplete: "off", "aria-label": "Cari nama obat", name: "cari" });
+    var hasil = el("div", { id: "hasil-cari" });
+    var timerCari = null;
+    cari.addEventListener("input", function () { clearTimeout(timerCari); timerCari = setTimeout(function () { renderCari(cari.value, hasil); }, 150); });
+    halaman.appendChild(el("section", { class: "panel f field", "aria-labelledby": "j-tambah" }, [
+      el("h2", { id: "j-tambah" }, "Obat tidak ada di daftar?"),
+      el("p", { class: "ket" }, "Cari lalu ketuk Tambah."),
+      cari, hasil
+    ]));
+
+    renderDaftar();
+    bilah.hidden = false;
+    tampilPesan("", false);
+    perbaruiBilah();
+  }
+
+  function renderDaftar(fokusObat) {
+    var w = document.getElementById("daftar");
+    if (!w) return;
+    kosongkan(w);
+    if (baris.length === 0) w.appendChild(el("p", { class: "kosong-teks", style: "padding:14px" }, "Belum ada obat. Cari dan tambahkan di bawah."));
+    baris.forEach(function (b) {
+      var inp = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-label": "Jumlah " + b.nama, name: "j-" + b.obat, placeholder: "\u2014" });
+      inp.value = b.nilai;
+      var row = el("div", { class: "baris" }, [
+        el("div", { class: "nama" }, [b.nama, el("div", { class: "sub" }, b.saran && b.awal === null ? "dari riwayat pengeluaran" : "")]),
+        el("div", { class: "isi" }, [inp, el("span", { class: "satuan" }, b.satuan || "")])
+      ]);
+      inp.addEventListener("input", function () {
+        b.nilai = inp.value;
+        row.classList.toggle("salah", String(b.nilai).trim() !== "" && isNaN(bacaAngka(b.nilai)));
+        perbaruiBilah();
+      });
+      inp.addEventListener("keydown", function (ev) {
+        if (ev.key !== "Enter") return;
+        ev.preventDefault();
+        var semua = document.querySelectorAll("#daftar input");
+        for (var i = 0; i < semua.length; i++) if (semua[i] === inp && semua[i + 1]) { semua[i + 1].focus(); break; }
+      });
+      b.inp = inp;
+      w.appendChild(row);
+      if (fokusObat === b.obat) setTimeout(function () { inp.focus(); if (inp.scrollIntoView) inp.scrollIntoView({ block: "center" }); }, 30);
+    });
+    perbaruiBilah();
+  }
+
+  function renderCari(teks, wadah) {
+    kosongkan(wadah);
+    var q = String(teks || "").trim().toLowerCase();
+    if (q.length < 2) return;
+    if (!info) { wadah.appendChild(el("p", { class: "catatan-kecil" }, "Daftar obat belum termuat. Coba lagi sebentar.")); return; }
+    var sudah = {};
+    baris.forEach(function (b) { sudah[b.obat] = true; });
+    var kata = q.split(/\s+/);
+    // info.item memuat obat ("o:<id>") dan kelompok ("k:<id>"); stok hanya per obat
+    var cocok = info.item.filter(function (it) {
+      if (String(it.id).indexOf("o:") !== 0 || sudah[String(it.id).slice(2)]) return false;
+      var n = String(it.nama || "").toLowerCase();
+      return kata.every(function (k) { return n.indexOf(k) >= 0; });
+    }).slice(0, 15);
+    if (!cocok.length) { wadah.appendChild(el("p", { class: "catatan-kecil" }, "Tidak ada obat yang cocok.")); return; }
+    var daftar = el("div", { class: "hasil-cari" });
+    cocok.forEach(function (it) {
+      var t = el("button", { type: "button", class: "btn btn-garis" }, "Tambah");
+      t.addEventListener("click", function () {
+        baris.push({ obat: String(it.id).slice(2), nama: it.nama, satuan: it.satuan || "", saran: false, awal: null, nilai: "" });
+        baris.sort(function (a, b) { return a.nama < b.nama ? -1 : a.nama > b.nama ? 1 : 0; });
+        kosongkan(wadah);
+        var c = document.getElementById("cari"); if (c) c.value = "";
+        renderDaftar(String(it.id).slice(2));
+      });
+      daftar.appendChild(el("div", { class: "baris" }, [el("div", { class: "nama" }, [it.nama, el("div", { class: "sub" }, it.satuan || "")]), t]));
+    });
+    wadah.appendChild(daftar);
+  }
+
+  function perbaruiBilah() {
+    var terisi = baris.filter(function (b) { return String(b.nilai).trim() !== ""; }).length;
+    var r = document.getElementById("ringkas");
+    if (r) r.textContent = terisi + " dari " + baris.length + " obat sudah diisi.";
+    var ubah = baris.filter(nilaiBerubah).length;
+    tombolSimpan.disabled = sedangSimpan || ubah === 0;
+    tombolSimpan.textContent = sedangSimpan ? "Menyimpan..." : (ubah ? "Simpan stok (" + ubah + " perubahan)" : "Simpan stok");
+  }
+
+  // ---------- Simpan ----------
+  tombolSimpan.addEventListener("click", function () {
+    if (sedangSimpan) return;
+    var item = [], salah = 0;
+    baris.forEach(function (b) {
+      if (!nilaiBerubah(b)) return;
+      var t = String(b.nilai).trim();
+      if (t === "") { item.push({ obat: b.obat, jumlah: null }); return; }
+      var n = bacaAngka(t);
+      if (isNaN(n)) { salah++; return; }
+      item.push({ obat: b.obat, jumlah: n });
+    });
+    if (salah) { tampilPesan("Ada isian yang bukan bilangan bulat. Periksa baris yang berwarna.", true); return; }
+    if (!item.length) return;
+    sedangSimpan = true; perbaruiBilah(); tampilPesan("", false);
+    minta("POST", "/api/unit/so/simpan?t=" + encodeURIComponent(token), { periode: data.periode, item: item }).then(function (d) {
+      sedangSimpan = false;
+      baris.forEach(function (b) { var t = String(b.nilai).trim(); b.awal = t === "" ? null : Number(t); });
+      // sinkronkan status wajib/tanggal dari server tanpa membuang isian
+      var periode = data.periode;
+      minta("GET", "/api/unit/so?t=" + encodeURIComponent(token) + "&periode=" + encodeURIComponent(periode)).then(function (baru) {
+        data = baru; baris.forEach(function (b) { b.saran = b.saran && b.awal === null; });
+        susun();
+        tampilPesan("Tersimpan: " + d.disimpan + " obat" + (d.dihapus ? ", " + d.dihapus + " isian dikosongkan" : "") + ".", false);
+      }, function () { perbaruiBilah(); tampilPesan("Tersimpan.", false); });
+    }, function (err) {
+      sedangSimpan = false; perbaruiBilah();
+      if (err.status === 0) tampilPesan("Tidak bisa terhubung ke server. Isian masih ada di layar, coba simpan lagi.", true);
+      else if (err.data && err.data.galat) {
+        var alasan = { duplikat_atau_kosong: "dobel", obat_tidak_ada: "obat tidak ditemukan", tidak_diizinkan: "tidak diizinkan untuk unit ini", jumlah_tidak_valid: "jumlah tidak valid", obat_nonaktif: "obat sudah nonaktif" };
+        var nama = function (id) { for (var i = 0; i < baris.length; i++) if (baris[i].obat === id) return baris[i].nama; return "obat"; };
+        tampilPesan("Tidak ada yang disimpan. " + err.data.galat.slice(0, 3).map(function (g) { return nama(g.obat) + ": " + (alasan[g.alasan] || g.alasan); }).join("; ") + ".", true);
+      }
+      else tampilPesan(err.message || "Gagal menyimpan. Coba lagi.", true);
+    });
+  });
+
+  window.addEventListener("beforeunload", function (ev) {
+    if (adaPerubahan()) { ev.preventDefault(); ev.returnValue = ""; }
+  });
+
+  if (!token || token.length < 16) galatMuat({ status: 404 }); else muat();
+})();
+</script>
+</body>
+</html>
