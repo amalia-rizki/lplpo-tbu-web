@@ -42,11 +42,17 @@ function xlsxKolomIndeks(ref) {
 }
 
 // → Promise<string[][]> baris-baris lembar pertama (nilai sel sebagai teks)
-function xlsxBacaLembarPertama(buf) {
+function xlsxBacaLembarPertama(buf, namaLembar) {
   return xlsxBacaZip(buf).then(function (z) {
     return Promise.all([z.isi("xl/workbook.xml"), z.isi("xl/_rels/workbook.xml.rels"), z.isi("xl/sharedStrings.xml")]).then(function (h) {
       if (!h[0]) throw new Error("Bukan berkas .xlsx yang valid.");
       var wb = xlsxXml(h[0]), sheet = wb.getElementsByTagName("sheet")[0];
+      if (namaLembar) { // pilih lembar bernama bila ada; kalau tidak, lembar pertama
+        var semuaLembar = wb.getElementsByTagName("sheet");
+        for (var li = 0; li < semuaLembar.length; li++) {
+          if (String(semuaLembar[li].getAttribute("name") || "").toLowerCase() === namaLembar.toLowerCase()) { sheet = semuaLembar[li]; break; }
+        }
+      }
       var path = "xl/worksheets/sheet1.xml";
       if (sheet && h[1]) {
         var rid = sheet.getAttribute("r:id") || sheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");

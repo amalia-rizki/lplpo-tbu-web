@@ -31,7 +31,7 @@ function bukaEditBatchMassal(onSelesai) {
   function tampilPesan(t, galat) { pesan.textContent = t; pesan.className = "pesan" + (galat ? " galat" : ""); pesan.hidden = !t; }
 
   badan.appendChild(el("p", { style: "margin-top:0" },
-    "1. Unduh Excel batch yang ada stoknya. 2. Isi kolom No batch baru dan/atau ED baru (format 2027-05) hanya pada baris yang mau diubah, lalu unggah kembali. " +
+    "Bisa juga mengunggah Excel SO kabupaten yang sudah kamu isi kolom KEPUTUSAN di sheet Tinjauan. Atau cara manual: 1. Unduh Excel batch yang ada stoknya. 2. Isi kolom No batch baru dan/atau ED baru (format 2027-05) hanya pada baris yang mau diubah, lalu unggah kembali. " +
     "Sel kosong tidak mengubah apa-apa; isi tanda - untuk mengosongkan. Stok dan mutasi tidak berubah."));
   var tUnduh = el("button", { type: "button", class: "btn btn-garis" }, "Unduh Excel");
   badan.appendChild(el("div", { class: "field" }, [tUnduh]));
@@ -82,7 +82,7 @@ function bukaEditBatchMassal(onSelesai) {
     tampilPesan("Membaca berkas...", false);
     var baca = f.arrayBuffer ? f.arrayBuffer() : new Response(f).arrayBuffer();
     // batch dimuat ulang agar pemeriksaan kembar memakai data terbaru
-    Promise.all([baca.then(xlsxBacaLembarPertama), muatBatch()]).then(function (h) {
+    Promise.all([baca.then(function (ab) { return xlsxBacaLembarPertama(ab, "Tinjauan"); }), muatBatch()]).then(function (h) {
       tampilPesan("", false);
       tinjau(h[0], h[1]);
     }, function (err) {
@@ -90,7 +90,51 @@ function bukaEditBatchMassal(onSelesai) {
     });
   });
 
+  // Format helper "Tinjauan" (dari Excel SO kabupaten): cocokkan batch kita lewat Kode + Batch kita + ED kita,
+  // lalu ubah menjadi baris format biasa [id, no batch baru, ed baru].
+  function dariTinjauan(baris, batchSemua) {
+    var kep = (baris[0] || []).map(function (x) { return String(x || "").trim().toLowerCase(); });
+    function k(aw) { for (var i = 0; i < kep.length; i++) if (kep[i].indexOf(aw) === 0) return i; return -1; }
+    var cKode = k("kode kita"), cBatch = k("batch kita"), cEdK = k("ed kita"), cBT = k("batch template"), cEdT = k("ed template (teks)"), cKep = k("keputusan");
+    if (cKode < 0 || cBatch < 0 || cBT < 0 || cEdT < 0 || cKep < 0) return null;
+    var indeks = {};
+    batchSemua.forEach(function (b) {
+      var o = dataObat(b), kunci = String(o.kode || "").toUpperCase() + "|" + String(b.nomor_batch || "").trim().toUpperCase() + "|" + kunciED(b.expired_date);
+      (indeks[kunci] = indeks[kunci] || []).push(b);
+    });
+    var keluar = [["id", "no batch baru", "ed baru"]], dilewati = [], dipakai = {}, ganda = {};
+    for (var r = 1; r < baris.length; r++) {
+      var x = baris[r], kep2 = String(x[cKep] || "").trim().toLowerCase();
+      if (!kep2) continue;
+      var kode = String(x[cKode] || "").trim().toUpperCase(), bk = String(x[cBatch] || "").trim().toUpperCase();
+      var edk = String(x[cEdK] === undefined ? "" : x[cEdK]).trim();
+      var cocok = indeks[kode + "|" + bk + "|" + edk] || [];
+      var label = (kode || "?") + " " + (bk || "tanpa batch");
+      if (cocok.length !== 1) { dilewati.push(label + (cocok.length ? " (lebih dari satu batch cocok)" : " (batch kita tidak ditemukan)")); continue; }
+      var bt = String(x[cBT] || "").trim(), et = String(x[cEdT] || "").trim();
+      var ubahNo = kep2 === "ikut template" || kep2 === "batch saja", ubahEd = kep2 === "ikut template" || kep2 === "ed saja";
+      if (!ubahNo && !ubahEd) { dilewati.push(label + " (keputusan tidak dikenal: " + kep2 + ")"); continue; }
+      if (ubahNo && (!bt || /^\d{2}\/\d{2}\/\d{4}$/.test(bt))) { dilewati.push(label + " (nomor batch template kosong/rusak, ubah manual)"); continue; }
+      if (ubahEd && !et) { dilewati.push(label + " (ED template kosong)"); continue; }
+      var id = cocok[0].id;
+      if (dipakai[id]) { ganda[id] = true; }
+      dipakai[id] = true;
+      keluar.push([id, ubahNo ? bt : "", ubahEd ? et : "", label]);
+    }
+    // satu batch kita ditunjuk oleh dua baris → ambigu, lewati semuanya
+    var final = [keluar[0]];
+    for (var q = 1; q < keluar.length; q++) {
+      if (ganda[keluar[q][0]]) dilewati.push(keluar[q][3] + " (dipilih untuk lebih dari satu baris template)"); else final.push(keluar[q]);
+    }
+    return { baris: final, dilewati: dilewati };
+  }
+
   function tinjau(baris, batchSemua) {
+    var tj = dariTinjauan(baris, batchSemua), infoTj = "";
+    if (tj) {
+      baris = tj.baris;
+      if (tj.dilewati.length) infoTj = tj.dilewati.length + " baris keputusan dilewati: " + tj.dilewati.slice(0, 5).join("; ") + (tj.dilewati.length > 5 ? "; …" : "");
+    }
     var kepala = (baris[0] || []).map(function (x) { return String(x || "").trim().toLowerCase(); });
     function kol(awalan) { for (var i = 0; i < kepala.length; i++) if (kepala[i].indexOf(awalan) === 0) return i; return -1; }
     var cId = kol("id"), cNo = kol("no batch baru"), cEd = kol("ed baru");
@@ -145,6 +189,7 @@ function bukaEditBatchMassal(onSelesai) {
     if (tidakDikenal.length) ringkas += " · " + tidakDikenal.length + " ID tidak dikenal (dilewati)";
     if (salahED.length) ringkas += " · " + salahED.length + " ED tidak terbaca (dilewati, pakai format 2027-05)";
     hasil.appendChild(el("p", {}, ringkas + "."));
+    if (infoTj) hasil.appendChild(el("p", { class: "pesan galat", style: "font-size:13px" }, infoTj));
     if (kembar.length) {
       hasil.appendChild(el("p", { class: "pesan galat" }, kembar.length + " baris dilewati karena hasilnya sama persis dengan batch lain pada obat yang sama. Gabungkan lewat Gabung batch di Stockopname:"));
       hasil.appendChild(el("ul", { style: "font-size:13px; padding-left:18px; max-height:160px; overflow:auto" }, kembar.slice(0, 15).map(function (c) {
