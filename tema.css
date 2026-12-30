@@ -146,6 +146,12 @@ a { color: var(--hijau-teks); }
   border: 1.5px solid var(--garis-isian); border-radius: var(--radius);
   background: var(--kartu); color: var(--tinta); font-size: 17px; width: 100%;
 }
+/* Checkbox dan radio: ukuran kecil, tidak ikut aturan isian teks (lebar penuh, tinggi 48px) */
+input[type="checkbox"], input[type="radio"],
+.field input[type="checkbox"], .field input[type="radio"] {
+  width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0;
+  flex: 0 0 auto; accent-color: var(--hijau-teks, #1b6b3a); cursor: pointer;
+}
 .field input[readonly] { background: var(--kertas); border-color: var(--garis); font-weight: 600; }
 .field .bantuan { font-size: 14px; color: var(--tinta-pudar); }
 .field.galat input, .field.galat select { border-color: var(--bahaya); }

@@ -29,6 +29,7 @@
   .kotak { border: 1px solid var(--bahaya); border-radius: var(--radius-kartu); padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
   .kotak p { margin: 0; color: var(--bahaya); font-weight: 600; }
   .kosong-teks { color: var(--tinta-pudar); margin: 0; }
+  .btn-nihil { margin-top: 12px; width: 100%; }
   .catatan-kecil { color: var(--tinta-pudar); font-size: 13px; margin: 8px 0 0; }
 
   .baris-atas { display: flex; flex-direction: column; gap: 10px; }
@@ -215,7 +216,8 @@
       el("h2", { id: "j-daftar" }, "Jumlah stok per obat"),
       el("p", { class: "ket" }, "Hitung stok yang ada di unit sekarang, isi jumlahnya. Lewati obat yang tidak ada atau belum dihitung (biarkan kosong). Isi 0 bila memang habis."),
       el("p", { class: "ringkas", id: "ringkas" }),
-      el("div", { class: "daftar", id: "daftar" })
+      el("div", { class: "daftar", id: "daftar" }),
+      tombolNihil(data.periode)
     ]));
 
     // Tambah obat lain
@@ -233,6 +235,29 @@
     bilah.hidden = false;
     tampilPesan("", false);
     perbaruiBilah();
+  }
+
+  // Unit tanpa stok sama sekali: catat 0 untuk semua obat di daftar, lalu kirim
+  function akhirBulan(periode) {
+    var s = String(periode || "").split("-");
+    if (s.length !== 2) return namaPeriode(periode);
+    return new Date(Number(s[0]), Number(s[1]), 0).getDate() + " " + BULAN[Number(s[1]) - 1] + " " + s[0];
+  }
+  function tombolNihil(periode) {
+    var t = el("button", { type: "button", class: "btn btn-garis btn-nihil" }, "Tidak ada stok tersisa per " + akhirBulan(periode));
+    t.addEventListener("click", function () {
+      if (sedangSimpan) return;
+      if (!baris.length) { tampilPesan("Belum ada obat di daftar. Tambahkan satu obat lewat kolom cari di bawah, lalu ketuk tombol ini lagi.", true); return; }
+      var adaIsi = baris.some(function (b) { var n = bacaAngka(String(b.nilai).trim()); return String(b.nilai).trim() !== "" && !isNaN(n) && n > 0; });
+      var pesanKonfirm = "Semua obat di daftar dicatat 0 untuk periode " + namaPeriode(periode) + " dan langsung dikirim." +
+        (adaIsi ? "\n\nIsian jumlah yang sudah kamu ketik akan diganti 0." : "") + "\n\nLanjut?";
+      if (!window.confirm(pesanKonfirm)) return;
+      baris.forEach(function (b) { b.nilai = "0"; if (b.inp) b.inp.value = "0"; });
+      perbaruiBilah();
+      if (tombolSimpan.disabled) { tampilPesan("Semua obat sudah tercatat 0 untuk periode ini.", false); return; }
+      tombolSimpan.click();
+    });
+    return t;
   }
 
   function renderDaftar(fokusObat) {
