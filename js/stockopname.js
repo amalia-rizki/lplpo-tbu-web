@@ -1217,7 +1217,17 @@ function tahapSesuaikan(area, soId) {
           ]);
         });
       });
-      unduhBlob(buatXlsx([{ nama: "Batch", kolom: [10, 44, 12, 20, 12, 14, 14], baris: baris, bekuBaris: 1 }]), "SO per batch.xlsx");
+      var lembarBatch = { nama: "Batch", kolom: [10, 44, 12, 20, 12, 14, 14], baris: baris, bekuBaris: 1 };
+      // Daftar unit (collection unit) ikut diunduh agar nama kolom unit di Excel SO kabupaten sama dengan di sistem
+      fetchSemua("unit", { sort: "nama" }).then(function (unitSemua) {
+        var barisUnit = [[{ v: "Nama unit", g: "header" }, { v: "Kode", g: "header" }, { v: "Tipe", g: "header" }, { v: "Aktif", g: "header" }]];
+        unitSemua.forEach(function (u) {
+          barisUnit.push([{ v: u.nama || "", g: "teks" }, { v: u.kode || "", g: "teks" }, { v: u.tipe || "", g: "teks" }, { v: u.aktif === false ? "tidak" : "ya", g: "teks" }]);
+        });
+        unduhBlob(buatXlsx([lembarBatch, { nama: "Unit", kolom: [30, 12, 12, 8], baris: barisUnit, bekuBaris: 1 }]), "SO per batch.xlsx");
+      }, function () {
+        unduhBlob(buatXlsx([lembarBatch]), "SO per batch.xlsx"); // daftar unit gagal dimuat: tetap unduh batch saja
+      });
     });
     areaRecalcSemua.appendChild(tombolUnduhSO);
 
