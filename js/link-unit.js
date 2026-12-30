@@ -265,6 +265,43 @@ function renderLinkUnit(area) {
       });
     });
     kartu.appendChild(el("div", { class: "lk-aksi" }, [tWa, tSalin, tQr, tUlang]));
+
+    // Stok sub-unit (stockopname unit): hanya bila field so_wajib sudah ada di koleksi unit
+    if ("so_wajib" in u) {
+      var urlStok = data.ps.url.replace(/[^\/]*$/, "") + "stok.html";
+      var cek = el("input", { type: "checkbox", id: "so-" + u.id });
+      cek.checked = !!u.so_wajib;
+      var statSo = el("span", { class: "lk-stat", "aria-live": "polite" });
+      var inpSo = el("input", { type: "text", readonly: "", class: "lk-link", value: linkUnit(urlStok, u), "aria-label": "Tautan stok " + u.nama });
+      inpSo.addEventListener("focus", function () { inpSo.select(); });
+      var tSalinSo = el("button", { type: "button", class: "btn btn-garis btn-kecil" }, "Salin tautan stok");
+      tSalinSo.addEventListener("click", function () {
+        salinKeClipboard(linkUnit(urlStok, u), function (ok) {
+          tSalinSo.textContent = ok ? "Tersalin" : "Gagal menyalin";
+          setTimeout(function () { tSalinSo.textContent = "Salin tautan stok"; }, 1800);
+        });
+      });
+      var tBukaSo = el("a", { class: "btn btn-garis btn-kecil", href: linkUnit(urlStok, u), target: "_blank", rel: "noopener" }, "Buka");
+      var barisSo = el("div", { class: "lk-aksi" }, [tSalinSo, tBukaSo]);
+      var wadahSo = el("div", {}, [inpSo, barisSo]);
+      wadahSo.hidden = !u.so_wajib;
+      cek.addEventListener("change", function () {
+        cek.disabled = true; statSo.textContent = "Menyimpan..."; statSo.className = "lk-stat";
+        LPLPO.ubah("unit", u.id, { so_wajib: cek.checked }).then(function (rec) {
+          u.so_wajib = !!rec.so_wajib; cek.checked = u.so_wajib; cek.disabled = false;
+          wadahSo.hidden = !u.so_wajib;
+          statSo.textContent = u.so_wajib ? "Aktif: unit ini diminta mengisi stok." : "Dinonaktifkan.";
+          setTimeout(function () { statSo.textContent = ""; }, 2500);
+        }, function (err) {
+          cek.checked = !cek.checked; cek.disabled = false;
+          if (err && (err.status === 401 || err.status === 403)) return keLogin();
+          statSo.textContent = "Gagal menyimpan: " + ((err && err.pesan) || "error"); statSo.className = "lk-stat galat";
+        });
+      });
+      kartu.appendChild(el("div", { class: "field" }, [
+        el("label", { "for": "so-" + u.id, style: "display:flex;gap:8px;align-items:center" }, [cek, "Wajib isi stok sub-unit"]), statSo, wadahSo
+      ]));
+    }
     return kartu;
   }
 
