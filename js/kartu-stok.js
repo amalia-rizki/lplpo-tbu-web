@@ -252,7 +252,9 @@ function renderStokBatch(area) {
     // Peringatan: batch sudah lewat ED tetapi stoknya masih ada (supaya tidak hilang diam-diam)
     var peringatanLewat = el("div", { class: "pnr-peringatan", hidden: true, style: "margin:0 0 8px" });
     konten.appendChild(peringatanLewat);
-    konten.appendChild(el("div", { class: "stok-bilah" }, [inpCari, pilStok, pilED, pilUrut, info]));
+    var tEditMassal = el("button", { type: "button", class: "btn btn-garis" }, "Edit massal (Excel)");
+    tEditMassal.addEventListener("click", function () { bukaEditBatchMassal(muat); });
+    konten.appendChild(el("div", { class: "stok-bilah" }, [inpCari, pilStok, pilED, pilUrut, tEditMassal, info]));
     var wadah = el("div", { class: "daftar" });
     konten.appendChild(wadah);
 
