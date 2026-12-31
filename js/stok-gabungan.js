@@ -1,5 +1,5 @@
 // Stok → Gabungan: stok gudang (stok sistem akhir bulan) + stok yang dihitung sub-unit (SO sub-unit).
-// Data sub-unit: koleksi so_unit_item (periode, unit, obat, jumlah), dikirim unit lewat stok.html.
+// Data sub-unit: koleksi so_unit_item (periode, unit, obat, batch / batch_lain / ed_lain, jumlah), dikirim unit lewat stok.html.
 // Untuk tiap unit dan obat dipakai kiriman terbaru sampai periode yang dilihat; bila bukan dari periode itu, bulannya diberi catatan.
 // Gudang dihitung dengan mesin LPLPO (sisa akhir bulan) dan memakai data yang sama dengan halaman LPLPO.
 
@@ -13,30 +13,38 @@ function sgBulanPendek(p) {
   return b[Number(String(p).slice(5, 7)) - 1];
 }
 
-// items: baris so_unit_item; periode: "YYYY-MM"
-// → { perObat: { obatId: { total, rincian: [{unit, jumlah, periode}] } }, perUnit: { unitId: { terakhir, ada } } }
+// items: baris so_unit_item (satu baris per unit + obat + batch); periode: "YYYY-MM"
+// → { perObat: { obatId: { total, rincian: [{unit, jumlah, periode}] } }, perUnit: { unitId: { terakhir, n } }, baris: [baris terpakai] }
+// Untuk tiap unit + obat dipakai kiriman dari periode terbaru (<= periode yang dilihat); semua baris batch periode itu ikut.
 function sgHimpun(items, periode) {
-  var terbaru = {}; // unit|obat -> baris dengan periode terbesar yang <= periode
+  var terbaru = {}; // unit|obat -> periode terbesar yang <= periode
   items.forEach(function (r) {
     if (r.periode > periode) return;
-    var k = r.unit + "|" + r.obat, t = terbaru[k];
-    if (!t || r.periode > t.periode) terbaru[k] = r;
+    var k = r.unit + "|" + r.obat;
+    if (!terbaru[k] || r.periode > terbaru[k]) terbaru[k] = r.periode;
   });
-  var perObat = {};
-  Object.keys(terbaru).forEach(function (k) {
-    var r = terbaru[k];
+  var perObat = {}, pakai = [], rinci = {};
+  items.forEach(function (r) {
+    var k = r.unit + "|" + r.obat;
+    if (terbaru[k] !== r.periode) return;
+    pakai.push(r);
     var o = perObat[r.obat] || (perObat[r.obat] = { total: 0, rincian: [] });
-    o.total += Number(r.jumlah) || 0;
-    o.rincian.push({ unit: r.unit, jumlah: Number(r.jumlah) || 0, periode: r.periode });
+    var j = Number(r.jumlah) || 0;
+    o.total += j;
+    var rk = r.unit + "|" + r.obat;
+    var x = rinci[rk];
+    if (!x) { x = rinci[rk] = { unit: r.unit, jumlah: 0, periode: r.periode }; o.rincian.push(x); }
+    x.jumlah += j;
   });
   var perUnit = {};
   items.forEach(function (r) {
     if (r.periode !== periode) return;
-    var u = perUnit[r.unit] || (perUnit[r.unit] = { terakhir: "", n: 0 });
-    u.n++;
+    var u = perUnit[r.unit] || (perUnit[r.unit] = { terakhir: "", n: 0, _o: {} });
+    u._o[r.obat] = true;
+    u.n = Object.keys(u._o).length;
     if (String(r.updated || "") > u.terakhir) u.terakhir = String(r.updated || "");
   });
-  return { perObat: perObat, perUnit: perUnit };
+  return { perObat: perObat, perUnit: perUnit, baris: pakai };
 }
 
 function renderStokGabungan(area) {
@@ -52,9 +60,11 @@ function renderStokGabungan(area) {
     konten.appendChild(el("p", { class: "status-koneksi" }, "Memuat kiriman sub-unit..."));
     Promise.all([
       fetchSemua("so_unit_item", { sort: "-periode" }),
-      fetchSemua("unit", { sort: "nama" })
+      fetchSemua("unit", { sort: "nama" }),
+      fetchSemua("batch", {}).then(function (b) { return b; }, function () { return []; })
     ]).then(function (h) {
-      s.items = h[0]; s.unit = h[1];
+      s.items = h[0]; s.unit = h[1]; s.batchMap = {};
+      h[2].forEach(function (b) { s.batchMap[b.id] = b; });
       var daftar = {};
       s.items.forEach(function (r) { daftar[r.periode] = true; });
       s.periodeAda = Object.keys(daftar).sort().reverse();
@@ -63,7 +73,7 @@ function renderStokGabungan(area) {
     }, function (err) {
       if (err && err.status === 404) {
         konten.textContent = "";
-        konten.appendChild(el("p", { class: "pesan galat" }, "Koleksi so_unit_item belum dibuat di PocketBase (field: periode text, unit relasi, obat relasi, jumlah angka)."));
+        konten.appendChild(el("p", { class: "pesan galat" }, "Koleksi so_unit_item belum dibuat di PocketBase (field: periode text, unit relasi, obat relasi, jumlah angka; field batch dibuat otomatis oleh server)."));
         return;
       }
       tanganiGalat(err, muat, konten);
@@ -127,8 +137,9 @@ function renderStokGabungan(area) {
 
       var inpCari = el("input", { type: "search", class: "inp-teks", placeholder: "Cari nama atau kode obat...", "aria-label": "Cari obat", style: "max-width:320px" });
       var tUnduh = el("button", { type: "button", class: "btn btn-garis" }, "Unduh Excel");
+      var tUnduhBatch = el("button", { type: "button", class: "btn btn-garis" }, "Unduh Excel per batch (sub-unit)");
       var kotakTabel = el("div", {});
-      tempat.appendChild(el("div", { style: "display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px" }, [inpCari, tUnduh]));
+      tempat.appendChild(el("div", { style: "display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px" }, [inpCari, tUnduh, tUnduhBatch]));
       tempat.appendChild(kotakTabel);
 
       function rincianTeks(b) {
@@ -154,6 +165,7 @@ function renderStokGabungan(area) {
       }
       inpCari.addEventListener("input", isiTabel);
       isiTabel();
+      tUnduhBatch.addEventListener("click", unduhPerBatch);
       tUnduh.addEventListener("click", function () {
         var kep = ["Kode", "Obat", "Satuan", "Gudang", "Sub-unit", "Gabungan", "Rincian sub-unit"].map(function (t) { return { v: t, g: "header" }; });
         var baris = [kep].concat(items.map(function (b) {
@@ -163,6 +175,25 @@ function renderStokGabungan(area) {
         unduhBlob(buatXlsx([{ nama: "Stok gabungan", kolom: [10, 44, 12, 12, 12, 12, 60], baris: baris, bekuBaris: 1, bekuKolom: 2 }]),
           "Stok gabungan " + sgNamaPeriode(s.periode) + ".xlsx");
       });
+    }
+
+    function unduhPerBatch() {
+      var obatMap = {};
+      (s.cache ? s.cache.obat : []).forEach(function (o) { obatMap[o.id] = o; });
+      var kep = ["Nama unit", "Kode", "Nama obat", "No batch", "ED", "Jumlah", "Periode kiriman", "Catatan"].map(function (t) { return { v: t, g: "header" }; });
+      var isi = h.baris.map(function (r) {
+        var u = unitMap[r.unit], o = obatMap[r.obat] || {}, bt = r.batch ? s.batchMap[r.batch] : null;
+        var no = bt ? (bt.nomor_batch || "") : (r.batch_lain || "");
+        var ed = bt ? String(bt.expired_date || "").slice(0, 7) : (r.ed_lain || "");
+        return { u: u ? u.nama : "?", kode: o.kode || "", nama: o.nama_utama || "(obat)", no: no, ed: ed, jml: Number(r.jumlah) || 0, per: r.periode,
+                 cat: r.batch ? "" : (r.batch_lain ? "batch ketikan unit, belum ada di gudang" : "tanpa batch") };
+      }).sort(function (a, b) { return a.u.localeCompare(b.u) || String(a.kode).localeCompare(String(b.kode), undefined, { numeric: true }) || a.no.localeCompare(b.no); });
+      var baris = [kep].concat(isi.map(function (x) {
+        return [{ v: x.u, g: "teks" }, { v: x.kode, g: "teks" }, { v: x.nama, g: "teks" }, { v: x.no, g: "teks" }, { v: x.ed, g: "teks" },
+          { v: x.jml, g: "angka" }, { v: x.per, g: "teks" }, { v: x.cat, g: "teks" }];
+      }));
+      unduhBlob(buatXlsx([{ nama: "Stok sub-unit", kolom: [24, 10, 44, 18, 10, 10, 14, 36], baris: baris, bekuBaris: 1, bekuKolom: 3 }]),
+        "Stok sub-unit per batch " + sgNamaPeriode(s.periode) + ".xlsx");
     }
 
     if (s.hasil) { gambarTabel(); return; }
