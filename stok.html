@@ -58,6 +58,13 @@
   .hasil-cari { display: flex; flex-direction: column; border: 1px solid var(--garis); border-radius: var(--radius-kartu); overflow: hidden; margin-top: 10px; }
   .hasil-cari .baris .btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
   .ringkas { font-weight: 600; margin: 0 0 12px; }
+  /* Kolom cari obat menempel di atas layar supaya tidak perlu gulir bolak-balik */
+  .cari-tempel { position: sticky; top: 0; z-index: 9; margin: 0 -16px; padding: 10px 16px; background: var(--kartu); border-bottom: 1px solid var(--garis); box-shadow: 0 2px 6px rgba(0,0,0,.08); }
+  .cari-tempel .kotak-cari { position: relative; }
+  .cari-tempel input[type=search] { width: 100%; height: 48px; font-size: 16px; padding: 0 14px; }
+  .cari-tempel #hasil-cari { position: absolute; left: 0; right: 0; top: 100%; margin-top: 6px; max-height: 52vh; overflow-y: auto; background: var(--kartu); border-radius: var(--radius-kartu); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  .cari-tempel #hasil-cari .hasil-cari { margin-top: 0; }
+  .cari-tempel #hasil-cari .catatan-kecil { padding: 10px 14px; margin: 0; border: 1px solid var(--garis); border-radius: var(--radius-kartu); }
 
   .bilah { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--kartu); border-top: 1px solid var(--garis); padding: 10px 16px 16px; }
   .bilah-dalam { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
@@ -229,6 +236,13 @@
       data.diperbarui ? el("p", { class: "catatan-kecil" }, "Terakhir diperbarui " + tglLokal(data.diperbarui) + ".") : el("span")
     ]));
 
+    // Cari & tambah obat: menempel di atas layar
+    var cari = el("input", { type: "search", id: "cari", placeholder: "Cari & tambah obat yang belum ada di daftar...", autocomplete: "off", "aria-label": "Cari nama obat untuk ditambahkan", name: "cari" });
+    var hasil = el("div", { id: "hasil-cari" });
+    var timerCari = null;
+    cari.addEventListener("input", function () { clearTimeout(timerCari); timerCari = setTimeout(function () { renderCari(cari.value, hasil); }, 150); });
+    halaman.appendChild(el("div", { class: "cari-tempel f" }, el("div", { class: "kotak-cari" }, [cari, hasil])));
+
     // Daftar yang dihitung
     halaman.appendChild(el("section", { class: "panel f", "aria-labelledby": "j-daftar" }, [
       el("h2", { id: "j-daftar" }, "Jumlah stok per batch"),
@@ -236,17 +250,6 @@
       el("p", { class: "ringkas", id: "ringkas" }),
       el("div", { class: "daftar", id: "daftar" }),
       kotakNihil(data.periode)
-    ]));
-
-    // Tambah obat lain
-    var cari = el("input", { type: "search", id: "cari", placeholder: "Cari nama obat...", autocomplete: "off", "aria-label": "Cari nama obat", name: "cari" });
-    var hasil = el("div", { id: "hasil-cari" });
-    var timerCari = null;
-    cari.addEventListener("input", function () { clearTimeout(timerCari); timerCari = setTimeout(function () { renderCari(cari.value, hasil); }, 150); });
-    halaman.appendChild(el("section", { class: "panel f field", "aria-labelledby": "j-tambah" }, [
-      el("h2", { id: "j-tambah" }, "Obat tidak ada di daftar?"),
-      el("p", { class: "ket" }, "Cari lalu ketuk Tambah."),
-      cari, hasil
     ]));
 
     renderDaftar();
@@ -269,7 +272,7 @@
     var ket = el("p", { class: "catatan-kecil", style: "margin:4px 0 0 28px" }, "Semua obat di daftar dicatat 0 saat kamu menekan Simpan stok.");
     cek.addEventListener("change", function () {
       if (cek.checked) {
-        if (!baris.length) { cek.checked = false; tampilPesan("Belum ada obat di daftar. Tambahkan satu obat lewat kolom cari di bawah, lalu centang lagi.", true); return; }
+        if (!baris.length) { cek.checked = false; tampilPesan("Belum ada obat di daftar. Tambahkan satu obat lewat kolom cari di atas, lalu centang lagi.", true); return; }
         nihil = true; cadangan = {};
         baris.forEach(function (b, i) { cadangan[i] = b.nilai; b.nilai = "0"; if (b.inp) { b.inp.value = "0"; b.inp.disabled = true; } });
       } else {
@@ -324,7 +327,7 @@
     var w = document.getElementById("daftar");
     if (!w) return;
     kosongkan(w);
-    if (baris.length === 0) w.appendChild(el("p", { class: "kosong-teks", style: "padding:14px" }, "Belum ada obat. Cari dan tambahkan di bawah."));
+    if (baris.length === 0) w.appendChild(el("p", { class: "kosong-teks", style: "padding:14px" }, "Belum ada obat. Cari dan tambahkan lewat kolom cari di atas."));
     var terakhir = null;
     function tutupObat() {
       if (terakhir === null) return;
@@ -362,6 +365,7 @@
             b.batch = sel.value;
           });
           kolom = el("div", { class: "kolom-batch" }, [sel]);
+          if (fokusBatchBaru && (fokusBaris ? fokusBaris === b : fokusObat === b.obat)) setTimeout(function () { sel.focus(); if (sel.scrollIntoView) sel.scrollIntoView({ block: "center" }); }, 30);
         } else {
           var noI = el("input", { type: "text", autocomplete: "off", placeholder: "Nomor batch (kosongkan bila tanpa batch)", "aria-label": "Nomor batch " + b.nama, maxlength: "40", class: "no-batch" });
           noI.value = b.noBatch;
