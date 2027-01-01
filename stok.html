@@ -50,6 +50,7 @@
   .baris.cabang .nama b { font-weight: 600; }
   .baris.lain { flex-wrap: wrap; align-items: flex-start; }
   .baris.lain .kolom-batch { display: flex; flex-direction: column; gap: 6px; flex: 1 1 170px; min-width: 0; }
+  .baris.lain .kolom-batch select { width: 100%; height: 44px; font-size: 16px; }
   .baris.lain .kolom-batch input { width: 100%; height: 44px; font-size: 16px; font-weight: 400; text-align: left; }
   .tambah-batch { padding: 4px 14px 12px; background: var(--kartu); border-bottom: 1px solid var(--garis); }
   .tambah-batch .btn { min-height: 38px; padding: 0 12px; font-size: 14px; }
@@ -306,7 +307,20 @@
     baris.splice(idx + 1, 0, { obat: obat, nama: contoh.nama, satuan: contoh.satuan, batch: "", noBatch: "", ed: "", lain: true, baru: true, saran: false, awal: null, nilai: nihil ? "0" : "" });
     renderDaftar(obat, true);
   }
-  function renderDaftar(fokusObat, fokusBatchBaru) {
+  function opsiBatch(b) {
+    var kat = data && data.katalog ? data.katalog : [];
+    var o = null;
+    for (var i = 0; i < kat.length; i++) if (kat[i].id === b.obat) { o = kat[i]; break; }
+    var daftar = o && o.batch ? o.batch : [];
+    var lihat = {};
+    return daftar.filter(function (x) {
+      var k = x.no + "|" + x.ed;
+      if (lihat[k]) return false;   // catatan batch ganda dengan nomor dan ED sama: cukup satu pilihan
+      lihat[k] = true;
+      return !baris.some(function (y) { return y !== b && y.obat === b.obat && y.batch === x.id; });
+    });
+  }
+  function renderDaftar(fokusObat, fokusBatchBaru, fokusBaris) {
     var w = document.getElementById("daftar");
     if (!w) return;
     kosongkan(w);
@@ -331,20 +345,40 @@
       if (nihil) inp.disabled = true;
       var row;
       if (b.baru) {
-        // batch lain yang belum disimpan: nomor batch dan ED diketik unit
-        var noI = el("input", { type: "text", autocomplete: "off", placeholder: "Nomor batch (kosongkan bila tanpa batch)", "aria-label": "Nomor batch " + b.nama, maxlength: "40", class: "no-batch" });
-        noI.value = b.noBatch;
-        noI.addEventListener("input", function () { b.noBatch = noI.value; });
-        var edI = el("input", { type: "month", "aria-label": "Kedaluwarsa " + b.nama, class: "ed-batch" });
-        edI.value = b.ed;
-        edI.addEventListener("input", function () { b.ed = edI.value; });
+        // baris batch baru: pilih dari batch yang ada di puskesmas, atau ketik sendiri
+        var opsi = opsiBatch(b);
+        if (!b.mode) b.mode = opsi.length ? "pilih" : "ketik";
+        var kolom;
         var buang = el("button", { type: "button", class: "btn btn-garis", "aria-label": "Hapus baris ini", style: "min-height:40px; padding:0 12px" }, "\u2715");
         buang.addEventListener("click", function () { baris.splice(baris.indexOf(b), 1); renderDaftar(); });
-        row = el("div", { class: "baris cabang lain" }, [
-          el("div", { class: "kolom-batch" }, [noI, el("div", { class: "sub" }, "Kedaluwarsa (bulan/tahun, boleh kosong)"), edI]),
-          el("div", { class: "isi" }, [inp, el("span", { class: "satuan" }, b.satuan || ""), buang])
-        ]);
-        if (fokusBatchBaru && fokusObat === b.obat) setTimeout(function () { noI.focus(); if (noI.scrollIntoView) noI.scrollIntoView({ block: "center" }); }, 30);
+        if (b.mode === "pilih") {
+          var sel = el("select", { "aria-label": "Pilih batch " + b.nama, class: "pilih-batch" });
+          sel.appendChild(el("option", { value: "" }, "Pilih batch\u2026"));
+          opsi.forEach(function (o) { sel.appendChild(el("option", { value: o.id }, o.no + (o.ed ? " \u2022 ED " + edTeks(o.ed) : ""))); });
+          sel.appendChild(el("option", { value: "__ketik" }, "Batch tidak ada di daftar \u2014 ketik sendiri"));
+          sel.value = b.batch || "";
+          sel.addEventListener("change", function () {
+            if (sel.value === "__ketik") { b.batch = ""; b.mode = "ketik"; renderDaftar(b.obat, true, b); return; }
+            b.batch = sel.value;
+          });
+          kolom = el("div", { class: "kolom-batch" }, [sel]);
+        } else {
+          var noI = el("input", { type: "text", autocomplete: "off", placeholder: "Nomor batch (kosongkan bila tanpa batch)", "aria-label": "Nomor batch " + b.nama, maxlength: "40", class: "no-batch" });
+          noI.value = b.noBatch;
+          noI.addEventListener("input", function () { b.noBatch = noI.value; });
+          var edI = el("input", { type: "month", "aria-label": "Kedaluwarsa " + b.nama, class: "ed-batch" });
+          edI.value = b.ed;
+          edI.addEventListener("input", function () { b.ed = edI.value; });
+          var isiKolom = [noI, el("div", { class: "sub" }, "Kedaluwarsa (bulan/tahun, boleh kosong)"), edI];
+          if (opsi.length) {
+            var balik = el("button", { type: "button", class: "btn btn-garis", style: "min-height:36px; padding:0 10px; font-size:14px" }, "Pilih dari daftar batch");
+            balik.addEventListener("click", function () { b.mode = "pilih"; b.noBatch = ""; b.ed = ""; renderDaftar(b.obat, true, b); });
+            isiKolom.push(balik);
+          }
+          kolom = el("div", { class: "kolom-batch" }, isiKolom);
+          if (fokusBatchBaru && (fokusBaris ? fokusBaris === b : fokusObat === b.obat)) setTimeout(function () { noI.focus(); if (noI.scrollIntoView) noI.scrollIntoView({ block: "center" }); }, 30);
+        }
+        row = el("div", { class: "baris cabang lain" }, [kolom, el("div", { class: "isi" }, [inp, el("span", { class: "satuan" }, b.satuan || ""), buang])]);
       } else {
         var label = b.noBatch ? [el("b", {}, "Batch " + b.noBatch), b.ed ? el("div", { class: "sub" }, "ED " + edTeks(b.ed)) : el("span")]
                               : [el("b", {}, b.lain ? "Batch (tanpa nomor)" : "Tanpa batch")];
@@ -401,17 +435,20 @@
   // ---------- Simpan ----------
   tombolSimpan.addEventListener("click", function () {
     if (sedangSimpan) return;
-    var item = [], salah = 0;
+    var item = [], salah = 0, belumPilih = 0;
     baris.forEach(function (b) {
       if (!nilaiBerubah(b)) return;
       var t = String(b.nilai).trim();
-      var dasar = { obat: b.obat, batch: b.batch || "", batch_lain: b.lain ? String(b.noBatch || "").trim() : "", ed_lain: b.lain ? (b.ed || "") : "" };
+      var ketik = b.lain && !b.batch;
+      if (b.baru && b.mode === "pilih" && !b.batch && t !== "") { belumPilih++; return; }
+      var dasar = { obat: b.obat, batch: b.batch || "", batch_lain: ketik ? String(b.noBatch || "").trim() : "", ed_lain: ketik ? (b.ed || "") : "" };
       if (t === "") { dasar.jumlah = null; item.push(dasar); return; }
       var n = bacaAngka(t);
       if (isNaN(n)) { salah++; return; }
       dasar.jumlah = n;
       item.push(dasar);
     });
+    if (belumPilih) { tampilPesan("Ada baris batch baru yang belum dipilih batchnya. Pilih batch atau ketik sendiri.", true); return; }
     if (salah) { tampilPesan("Ada isian yang bukan bilangan bulat. Periksa baris yang berwarna.", true); return; }
     if (!item.length) return;
     sedangSimpan = true; perbaruiBilah(); tampilPesan("", false);
